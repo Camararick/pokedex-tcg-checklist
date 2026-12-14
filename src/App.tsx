@@ -8,6 +8,7 @@ import {
   Cloud,
   Download,
   Filter,
+  GitBranch,
   HardDriveDownload,
   Image as ImageIcon,
   LayoutGrid,
@@ -35,8 +36,14 @@ import { PokemonCard } from "@/components/PokemonCard";
 import { ShareProgressModal } from "@/components/ShareProgressModal";
 import { WhatsAppListModal } from "@/components/WhatsAppListModal";
 import {
+  EVOLUTION_CHAINS,
+  expandIdsWithEvolutionFamilies,
+  getEvolutionChainIndex,
+} from "@/data/evolutions";
+import {
   GENERATIONS,
   POKEDEX,
+  POKEDEX_BY_ID,
   POKEMON_TYPES,
   POKEMON_TYPE_KEYS,
   type PokemonEntry,
@@ -180,6 +187,8 @@ export function App() {
 
   // Filters & sorting
   const [search, setSearch] = useState("");
+  const [includeEvolutions, setIncludeEvolutions] = useState(false);
+  const [familyChainIdx, setFamilyChainIdx] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [genFilter, setGenFilter] = useState<number>(0); // 0 = todas
   const [sortMode, setSortMode] = useState<SortMode>("id-asc");
@@ -261,15 +270,54 @@ export function App() {
     (reverseFilter !== "any" ? 1 : 0) +
     (firstEdFilter !== "any" ? 1 : 0);
 
+  const searchEvoMeta = useMemo(() => {
+    const q = normalizeQuery(search.replace(/^#/, ""));
+    if (q.length < 2 || familyChainIdx !== null) {
+      return {
+        directIds: null as Set<number> | null,
+        expandedIds: null as Set<number> | null,
+        extraCount: 0,
+      };
+    }
+    const directMatches = POKEDEX.filter((p) => p.searchKey.includes(q));
+    if (directMatches.length === 0 || directMatches.length > 20) {
+      return {
+        directIds: null as Set<number> | null,
+        expandedIds: null as Set<number> | null,
+        extraCount: 0,
+      };
+    }
+    const expandedIds = expandIdsWithEvolutionFamilies(directMatches.map((p) => p.id));
+    const extraCount = expandedIds.size - directMatches.length;
+    return {
+      directIds: new Set(directMatches.map((p) => p.id)),
+      expandedIds,
+      extraCount,
+    };
+  }, [search, familyChainIdx]);
+
   // Filtered & sorted list
   const filteredPokemon = useMemo(() => {
     const q = normalizeQuery(search.replace(/^#/, ""));
     const hasCardDetailFilter = Boolean(
       langFilter || rarityFilter || reverseFilter !== "any" || firstEdFilter !== "any",
     );
+    const familyIdsSet =
+      familyChainIdx !== null ? new Set(EVOLUTION_CHAINS[familyChainIdx]?.flat() ?? []) : null;
 
     const list = POKEDEX.filter((p) => {
-      if (genFilter !== 0 && p.gen !== genFilter) return false;
+      if (familyIdsSet !== null) {
+        if (!familyIdsSet.has(p.id)) return false;
+      } else {
+        if (genFilter !== 0 && !(includeEvolutions && q) && p.gen !== genFilter) return false;
+        if (q) {
+          if (includeEvolutions && searchEvoMeta.expandedIds) {
+            if (!searchEvoMeta.expandedIds.has(p.id)) return false;
+          } else if (!p.searchKey.includes(q)) {
+            return false;
+          }
+        }
+      }
 
       const details = activeBinder.collected[String(p.id)];
       const isCollected = Boolean(details);
@@ -278,8 +326,6 @@ export function App() {
       if (statusFilter === "missing" && isCollected) return false;
       if (statusFilter === "upgrade" && !details?.wantUpgrade) return false;
       if (statusFilter === "trade" && !details?.forTrade) return false;
-
-      if (q && !p.searchKey.includes(q)) return false;
 
       if (selectedEnergies.length > 0) {
         const energies = getPokemonTcgEnergies(p.types);
@@ -329,6 +375,9 @@ export function App() {
     return sorted;
   }, [
     search,
+    includeEvolutions,
+    familyChainIdx,
+    searchEvoMeta,
     genFilter,
     statusFilter,
     selectedEnergies,
@@ -347,6 +396,8 @@ export function App() {
     setVisibleCount(PAGE_CHUNK);
   }, [
     search,
+    includeEvolutions,
+    familyChainIdx,
     genFilter,
     statusFilter,
     selectedEnergies,
@@ -419,6 +470,8 @@ export function App() {
 
   function clearAllFilters() {
     setSearch("");
+    setIncludeEvolutions(false);
+    setFamilyChainIdx(null);
     setStatusFilter("all");
     setGenFilter(0);
     setSelectedTypes([]);
@@ -427,6 +480,18 @@ export function App() {
     setRarityFilter("");
     setReverseFilter("any");
     setFirstEdFilter("any");
+  }
+
+  function handleFilterFamily(pokemon: PokemonEntry) {
+    const idx = getEvolutionChainIndex(pokemon.id);
+    if (idx === null) return;
+    setSearch("");
+    setIncludeEvolutions(false);
+    setGenFilter(0);
+    setStatusFilter("all");
+    setFamilyChainIdx(idx);
+    if (viewMode === "binder") setViewMode("cards");
+    setEditingPokemon(null);
   }
 
   function handleBulkVisible(mark: boolean) {
@@ -537,14 +602,23 @@ export function App() {
     setTimeout(() => window.print(), 180);
   }
 
+  const familyNamesLabel = useMemo(() => {
+    if (familyChainIdx === null) return "";
+    const ids = EVOLUTION_CHAINS[familyChainIdx]?.flat() ?? [];
+    const names = ids.map((id) => POKEDEX_BY_ID[id]?.name).filter(Boolean) as string[];
+    if (names.length <= 3) return names.join(" · ");
+    return `${names.slice(0, 3).join(" · ")}…`;
+  }, [familyChainIdx]);
+
   const scopeLabel = useMemo(() => {
+    if (familyChainIdx !== null) return `Linha evolutiva: ${familyNamesLabel}`;
     if (genFilter !== 0) {
       const g = GENERATIONS.find((item) => item.id === genFilter);
       return g ? `${g.label} · ${g.region}` : `Gen ${genFilter}`;
     }
     if (search || activeAdvancedCount > 0) return "Filtro atual";
     return "Pokédex Nacional";
-  }, [genFilter, search, activeAdvancedCount]);
+  }, [familyChainIdx, familyNamesLabel, genFilter, search, activeAdvancedCount]);
 
   const syncPillText =
     syncStatus === "syncing"
@@ -694,7 +768,10 @@ export function App() {
               role="tab"
               aria-selected={genFilter === 0}
               className={`gen-chip ${genFilter === 0 ? "active" : ""}`}
-              onClick={() => setGenFilter(0)}
+              onClick={() => {
+                setGenFilter(0);
+                setFamilyChainIdx(null);
+              }}
             >
               <div className="gen-chip-top">
                 <span className="gen-chip-name">Todas</span>
@@ -718,7 +795,10 @@ export function App() {
                   role="tab"
                   aria-selected={genFilter === gen.id}
                   className={`gen-chip ${genFilter === gen.id ? "active" : ""}`}
-                  onClick={() => setGenFilter(genFilter === gen.id ? 0 : gen.id)}
+                  onClick={() => {
+                    setFamilyChainIdx(null);
+                    setGenFilter(genFilter === gen.id ? 0 : gen.id);
+                  }}
                 >
                   <div className="gen-chip-top">
                     <span className="gen-chip-name">{gen.region.split(" / ")[0]}</span>
@@ -747,13 +827,21 @@ export function App() {
                   className="search-input"
                   placeholder="Buscar por nome em pt-BR, inglês ou nº (ex.: Pikachu, Presa Grande, 0025)..."
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setSearch(nextVal);
+                    if (familyChainIdx !== null) setFamilyChainIdx(null);
+                    if (!nextVal.trim()) setIncludeEvolutions(false);
+                  }}
                 />
                 {search && (
                   <button
                     type="button"
                     className="search-clear"
-                    onClick={() => setSearch("")}
+                    onClick={() => {
+                      setSearch("");
+                      setIncludeEvolutions(false);
+                    }}
                     aria-label="Limpar busca"
                   >
                     <X size={14} />
@@ -1185,17 +1273,45 @@ export function App() {
             <div className="results-meta">
               <span>
                 Exibindo <strong>{filteredPokemon.length.toLocaleString("pt-BR")}</strong> Pokémon
-                {genFilter !== 0
-                  ? ` • ${GENERATIONS.find((g) => g.id === genFilter)?.region}`
-                  : ""}
+                {familyChainIdx !== null
+                  ? ` • Linha evolutiva: ${familyNamesLabel}`
+                  : genFilter !== 0 && !(includeEvolutions && normalizeQuery(search.replace(/^#/, "")))
+                    ? ` • ${GENERATIONS.find((g) => g.id === genFilter)?.region}`
+                    : ""}
                 {statusFilter === "upgrade" ? " • Buscando Upgrade" : ""}
                 {statusFilter === "trade" ? " • Repetidas para Troca" : ""}
               </span>
-              {(search || statusFilter !== "all" || genFilter !== 0 || activeAdvancedCount > 0) && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={clearAllFilters}>
-                  Limpar filtros
-                </button>
-              )}
+              <div className="results-meta-actions">
+                {searchEvoMeta.extraCount > 0 && familyChainIdx === null && (
+                  <button
+                    type="button"
+                    id="btn-toggle-evolutions"
+                    className={`btn btn-sm ${includeEvolutions ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      if (!includeEvolutions) {
+                        setIncludeEvolutions(true);
+                        if (genFilter !== 0) setGenFilter(0);
+                      } else {
+                        setIncludeEvolutions(false);
+                      }
+                    }}
+                  >
+                    <GitBranch size={13} />
+                    {includeEvolutions
+                      ? `Linha evolutiva incluída (+${searchEvoMeta.extraCount})`
+                      : `+ Ver linha evolutiva (+${searchEvoMeta.extraCount})`}
+                  </button>
+                )}
+                {(search ||
+                  familyChainIdx !== null ||
+                  statusFilter !== "all" ||
+                  genFilter !== 0 ||
+                  activeAdvancedCount > 0) && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={clearAllFilters}>
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
             </div>
 
             {filteredPokemon.length === 0 ? (
@@ -1276,9 +1392,12 @@ export function App() {
       <CardDetailsModal
         pokemon={editingPokemon}
         details={editingPokemon ? activeBinder.collected[String(editingPokemon.id)] : undefined}
+        collected={activeBinder.collected}
         binderLayout={binderLayout}
         onClose={() => setEditingPokemon(null)}
         onSave={saveCardDetails}
+        onSelectPokemon={setEditingPokemon}
+        onFilterFamily={handleFilterFamily}
       />
 
       <BindersModal open={bindersOpen} onClose={() => setBindersOpen(false)} />

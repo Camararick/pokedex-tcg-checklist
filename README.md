@@ -9,6 +9,7 @@ Checklist completa da **Pokédex Nacional (1.025 Pokémon)** em português do Br
 - **Modo Pasta Física (3×3 e 4×3):** folheie sua coleção página por página exatamente como em pastas de 9 ou 12 bolsos (com suporte a 2 páginas lado a lado no desktop), indicador automático de `Pasta · Página · Slot` em cada Pokémon e botão para pular direto à 1ª carta faltante.
 - **Quero Upgrade, Repetida para Troca e Lista para WhatsApp:** marque cartas que você já tem mas busca versão melhor (`★ Upgrade`) ou repetidas (`⇄ Troca`), filtre rapidamente e copie listas formatadas para grupos de WhatsApp.
 - **Progresso geral e por geração** (Gen 1 a Gen 9), filtros por **10 tipos de Energia do Pokémon TCG** ou pelos **18 tipos dos jogos** (modos OU / E), ordenação e filtros por detalhes da carta.
+- **Linha evolutiva sem poluir a tela:** veja toda a cadeia evolutiva clicável dentro dos detalhes de cada Pokémon (com status de posse e troca rápida entre evoluções) ou ative o chip `+ Ver linha evolutiva` direto na busca para agrupar evoluções de gerações diferentes.
 - **Modo Offline Real (PWA + Service Worker):** funciona sem internet em lojas e eventos de TCG, cacheia automaticamente as artes carregadas e oferece pré-carregamento de imagens por geração.
 - **Múltiplos fichários (Binders)** sincronizados em conjunto.
 - **Sincronização Google Drive (padrão App Yawalapiti)**:

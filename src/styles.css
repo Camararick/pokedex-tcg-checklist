@@ -754,12 +754,20 @@ button {
 /* Results meta */
 .results-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.82rem;
   color: var(--text-muted);
   padding: 0 0.15rem;
+}
+
+.results-meta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 /* Pokémon Lists & Cards */
@@ -1739,6 +1747,142 @@ button {
 .pocket-flag.trade {
   background: rgba(37, 99, 235, 0.15);
   color: #2563eb;
+}
+
+/* Evolution line strip inside CardDetailsModal */
+.evo-strip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  padding: 0.65rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.evo-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.evo-strip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.evo-strip-title strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.evo-stages {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+  scrollbar-width: thin;
+}
+
+.evo-stage-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.evo-stage-group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.evo-arrow {
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+
+.evo-chip {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 0.3rem 0.45rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.18rem;
+  min-width: 68px;
+  max-width: 84px;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.evo-chip:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.evo-chip.collected {
+  border-color: var(--collected-border);
+  background: var(--collected-bg);
+}
+
+.evo-chip.current {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+  cursor: default;
+  transform: none;
+}
+
+.evo-chip-art-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.evo-chip-art {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.evo-chip:not(.collected) .evo-chip-art {
+  opacity: 0.72;
+}
+
+.evo-check-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--collected-badge);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--surface);
+}
+
+.evo-chip-name {
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.15;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 @media (max-width: 900px) {

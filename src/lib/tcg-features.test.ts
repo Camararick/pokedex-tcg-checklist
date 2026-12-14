@@ -1,4 +1,11 @@
 import { describe, expect, it } from "vitest";
+import {
+  EVOLUTION_CHAINS,
+  expandIdsWithEvolutionFamilies,
+  getEvolutionFamilyIds,
+  getEvolutionStages,
+  hasEvolutionLine,
+} from "@/data/evolutions";
 import { POKEDEX_BY_ID } from "@/data/pokedex";
 import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
 import { getPokemonTcgEnergies } from "@/lib/tcg-energy";
@@ -114,5 +121,52 @@ describe("whatsapp-list", () => {
     });
     expect(tradeText).toContain("#0984 Presa Grande");
     expect(tradeText).toContain("Great Tusk");
+  });
+});
+
+describe("evolutions (Cadeias evolutivas)", () => {
+  it("mantém integridade: todos os IDs entre 1 e 1025 sem duplicatas", () => {
+    const seen = new Set<number>();
+    for (const stages of EVOLUTION_CHAINS) {
+      expect(stages.length).toBeGreaterThanOrEqual(1);
+      for (const stage of stages) {
+        for (const id of stage) {
+          expect(id).toBeGreaterThanOrEqual(1);
+          expect(id).toBeLessThanOrEqual(1025);
+          expect(seen.has(id)).toBe(false);
+          seen.add(id);
+        }
+      }
+    }
+  });
+
+  it("retorna corretamente famílias lineares, ramificadas e entre gerações", () => {
+    // Pikachu: Pichu (172) -> Pikachu (25) -> Raichu (26)
+    expect(getEvolutionStages(25)).toEqual([[172], [25], [26]]);
+    expect(hasEvolutionLine(25)).toBe(true);
+
+    // Scyther (123) -> Scizor (212) / Kleavor (900)
+    expect(getEvolutionStages(123)).toEqual([[123], [212, 900]]);
+
+    // Eevee + 8 evoluções incluindo Sylveon (700)
+    const eeveeFamily = getEvolutionFamilyIds(133);
+    expect(eeveeFamily).toHaveLength(9);
+    expect(eeveeFamily).toContain(700);
+
+    // Applin (840) -> Flapple/Appletun/Dipplin (1011) -> Hydrapple (1019)
+    expect(getEvolutionStages(840)).toEqual([[840], [841, 842, 1011], [1019]]);
+
+    // Primeape -> Annihilape (979) e Duraludon -> Archaludon (1018)
+    expect(getEvolutionStages(57)).toEqual([[56], [57], [979]]);
+    expect(getEvolutionStages(884)).toEqual([[884], [1018]]);
+  });
+
+  it("identifica Pokémon sem evolução e expande conjuntos de busca", () => {
+    expect(hasEvolutionLine(115)).toBe(false); // Kangaskhan
+    expect(hasEvolutionLine(984)).toBe(false); // Presa Grande
+    expect(getEvolutionStages(984)).toEqual([[984]]);
+
+    const expanded = expandIdsWithEvolutionFamilies([25, 123]);
+    expect(Array.from(expanded).sort((a, b) => a - b)).toEqual([25, 26, 123, 172, 212, 900]);
   });
 });

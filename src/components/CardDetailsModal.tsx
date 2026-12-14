@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import {
   ArrowLeftRight,
   Check,
+  ChevronRight,
   ExternalLink,
+  GitBranch,
   Image as ImageIcon,
   RefreshCw,
   Search,
@@ -11,10 +13,17 @@ import {
   X,
 } from "lucide-react";
 import {
+  getEvolutionFamilyIds,
+  getEvolutionStages,
+  hasEvolutionLine,
+} from "@/data/evolutions";
+import {
   GENERATION_MAP,
+  POKEDEX_BY_ID,
   POKEMON_TYPES,
   formatDexNumber,
   getPokemonArtworkUrl,
+  getPokemonSpriteFallbackUrl,
   type PokemonEntry,
 } from "@/data/pokedex";
 import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
@@ -34,17 +43,23 @@ import {
 interface CardDetailsModalProps {
   pokemon: PokemonEntry | null;
   details?: CardDetails;
+  collected: Record<string, CardDetails>;
   binderLayout: BinderLayoutSettings;
   onClose: () => void;
   onSave: (pokemonId: number, details: CardDetails, markCollected: boolean) => void;
+  onSelectPokemon: (pokemon: PokemonEntry) => void;
+  onFilterFamily: (pokemon: PokemonEntry) => void;
 }
 
 export function CardDetailsModal({
   pokemon,
   details,
+  collected,
   binderLayout,
   onClose,
   onSave,
+  onSelectPokemon,
+  onFilterFamily,
 }: CardDetailsModalProps) {
   const [language, setLanguage] = useState("");
   const [rarity, setRarity] = useState("");
@@ -146,6 +161,10 @@ export function CardDetailsModal({
   const isCollected = Boolean(details);
   const region = GENERATION_MAP[pokemon.gen]?.region ?? "";
   const slotPos = getPokemonBinderSlot(pokemon.id, binderLayout);
+  const showEvolutionLine = hasEvolutionLine(pokemon.id);
+  const evoStages = showEvolutionLine ? getEvolutionStages(pokemon.id) : [];
+  const evoFamilyIds = showEvolutionLine ? getEvolutionFamilyIds(pokemon.id) : [];
+  const evoCollectedCount = evoFamilyIds.filter((id) => Boolean(collected[String(id)])).length;
 
   const filteredPickerCards = pickerFilter.trim()
     ? tcgCards.filter((c) => {
@@ -233,6 +252,78 @@ export function CardDetailsModal({
             <X size={18} />
           </button>
         </div>
+
+        {showEvolutionLine && (
+          <div className="evo-strip" aria-label="Linha evolutiva">
+            <div className="evo-strip-head">
+              <span className="evo-strip-title">
+                <GitBranch size={13} /> Linha evolutiva{" "}
+                <strong>
+                  ({evoCollectedCount}/{evoFamilyIds.length})
+                </strong>
+              </span>
+              <button
+                type="button"
+                id="btn-modal-filter-family"
+                className="btn btn-ghost btn-sm"
+                onClick={() => onFilterFamily(pokemon)}
+              >
+                Filtrar na lista
+              </button>
+            </div>
+
+            <div className="evo-stages">
+              {evoStages.map((stageIds, stageIdx) => (
+                <div key={stageIdx} className="evo-stage-row">
+                  {stageIdx > 0 && (
+                    <ChevronRight size={14} className="evo-arrow" aria-hidden="true" />
+                  )}
+                  <div className="evo-stage-group">
+                    {stageIds.map((id) => {
+                      const entry = POKEDEX_BY_ID[id];
+                      if (!entry) return null;
+                      const isEntryCollected = Boolean(collected[String(id)]);
+                      const isCurrent = id === pokemon.id;
+                      const slotShort = getPokemonBinderSlot(id, binderLayout).shortLabel;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`evo-chip ${isEntryCollected ? "collected" : ""} ${isCurrent ? "current" : ""}`}
+                          aria-current={isCurrent ? "true" : undefined}
+                          title={`${formatDexNumber(id)} ${entry.name} · ${slotShort}`}
+                          onClick={() => {
+                            if (!isCurrent) onSelectPokemon(entry);
+                          }}
+                        >
+                          <div className="evo-chip-art-wrap">
+                            <img
+                              src={getPokemonArtworkUrl(id)}
+                              alt={entry.name}
+                              className="evo-chip-art"
+                              loading="lazy"
+                              onError={(e) => {
+                                const img = e.currentTarget as HTMLImageElement;
+                                const fallback = getPokemonSpriteFallbackUrl(id);
+                                if (img.src !== fallback) img.src = fallback;
+                              }}
+                            />
+                            {isEntryCollected && (
+                              <span className="evo-check-dot" aria-hidden="true">
+                                <Check size={9} strokeWidth={3} />
+                              </span>
+                            )}
+                          </div>
+                          <span className="evo-chip-name">{entry.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Atalhos rápidos externos (LigaPokémon & Pokémon.com BR) */}
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
