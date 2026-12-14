@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { Check, Trash2, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Check,
+  ExternalLink,
+  Image as ImageIcon,
+  RefreshCw,
+  Search,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   GENERATION_MAP,
   POKEMON_TYPES,
@@ -7,12 +17,24 @@ import {
   getPokemonArtworkUrl,
   type PokemonEntry,
 } from "@/data/pokedex";
+import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 import { CARD_LANGUAGES, CARD_RARITIES } from "@/lib/tcg-options";
+import {
+  fetchTcgCardDetail,
+  getLigaPokemonSearchUrl,
+  getPokemonOfficialTcgSearchUrl,
+  getTcgCardImageFallbackUrl,
+  getTcgCardImageUrl,
+  mapTcgDexRarity,
+  searchTcgCardsForPokemon,
+  type TcgDexCardSummary,
+} from "@/lib/tcgdex";
 
 interface CardDetailsModalProps {
   pokemon: PokemonEntry | null;
   details?: CardDetails;
+  binderLayout: BinderLayoutSettings;
   onClose: () => void;
   onSave: (pokemonId: number, details: CardDetails, markCollected: boolean) => void;
 }
@@ -20,6 +42,7 @@ interface CardDetailsModalProps {
 export function CardDetailsModal({
   pokemon,
   details,
+  binderLayout,
   onClose,
   onSave,
 }: CardDetailsModalProps) {
@@ -27,8 +50,24 @@ export function CardDetailsModal({
   const [rarity, setRarity] = useState("");
   const [reverseHolo, setReverseHolo] = useState(false);
   const [firstEdition, setFirstEdition] = useState(false);
+  const [wantUpgrade, setWantUpgrade] = useState(false);
+  const [forTrade, setForTrade] = useState(false);
   const [setName, setSetName] = useState("");
   const [notes, setNotes] = useState("");
+
+  // Carta real TCGdex
+  const [cardId, setCardId] = useState<string | undefined>(undefined);
+  const [cardName, setCardName] = useState<string | undefined>(undefined);
+  const [cardImage, setCardImage] = useState<string | undefined>(undefined);
+  const [cardLang, setCardLang] = useState<"pt" | "en">("pt");
+
+  const [showPicker, setShowPicker] = useState(false);
+  const [pickerLang, setPickerLang] = useState<"pt" | "en">("pt");
+  const [pickerFilter, setPickerFilter] = useState("");
+  const [loadingCards, setLoadingCards] = useState(false);
+  const [pickerError, setPickerError] = useState<string | null>(null);
+  const [tcgCards, setTcgCards] = useState<TcgDexCardSummary[]>([]);
+  const [pickerLangUsed, setPickerLangUsed] = useState<"pt" | "en">("pt");
 
   useEffect(() => {
     if (!pokemon) return;
@@ -36,14 +75,88 @@ export function CardDetailsModal({
     setRarity(details?.rarity ?? "");
     setReverseHolo(Boolean(details?.reverseHolo));
     setFirstEdition(Boolean(details?.firstEdition));
+    setWantUpgrade(Boolean(details?.wantUpgrade));
+    setForTrade(Boolean(details?.forTrade));
     setSetName(details?.setName ?? "");
     setNotes(details?.notes ?? "");
+    setCardId(details?.cardId);
+    setCardName(details?.cardName);
+    setCardImage(details?.cardImage);
+    setCardLang(details?.cardLang ?? "pt");
+    setShowPicker(false);
+    setPickerFilter("");
+    setPickerError(null);
+    setTcgCards([]);
   }, [pokemon, details]);
+
+  async function loadTcgDexCards(targetLang: "pt" | "en") {
+    if (!pokemon) return;
+    setLoadingCards(true);
+    setPickerError(null);
+    try {
+      const res = await searchTcgCardsForPokemon(pokemon, targetLang);
+      setTcgCards(res.cards);
+      setPickerLangUsed(res.langUsed);
+      if (res.cards.length === 0) {
+        setPickerError("Nenhuma carta com imagem encontrada na TCGdex para este Pokémon.");
+      }
+    } catch {
+      setPickerError(
+        "Não foi possível consultar a TCGdex agora (verifique sua conexão com a internet).",
+      );
+    } finally {
+      setLoadingCards(false);
+    }
+  }
+
+  function openCardPicker() {
+    const next = !showPicker;
+    setShowPicker(next);
+    if (next && tcgCards.length === 0) {
+      void loadTcgDexCards(pickerLang);
+    }
+  }
+
+  async function handleSelectTcgCard(card: TcgDexCardSummary) {
+    setCardId(card.id);
+    setCardName(card.name);
+    setCardImage(card.image);
+    setCardLang(card.lang);
+    if (!language) {
+      setLanguage(card.lang === "pt" ? "pt-BR" : "en");
+    }
+    setShowPicker(false);
+
+    // Busca detalhes completos em segundo plano para preencher Set e Raridade automaticamente
+    const detail = await fetchTcgCardDetail(card.id, card.lang);
+    if (detail) {
+      if (detail.set?.name) {
+        const formattedSet = detail.localId
+          ? `${detail.set.name} (${detail.localId})`
+          : detail.set.name;
+        setSetName(formattedSet);
+      }
+      const mapped = mapTcgDexRarity(detail.rarity);
+      if (mapped) setRarity(mapped);
+    }
+  }
 
   if (!pokemon) return null;
 
   const isCollected = Boolean(details);
   const region = GENERATION_MAP[pokemon.gen]?.region ?? "";
+  const slotPos = getPokemonBinderSlot(pokemon.id, binderLayout);
+
+  const filteredPickerCards = pickerFilter.trim()
+    ? tcgCards.filter((c) => {
+        const q = pickerFilter.toLowerCase();
+        return (
+          c.name.toLowerCase().includes(q) ||
+          c.id.toLowerCase().includes(q) ||
+          c.localId.toLowerCase().includes(q)
+        );
+      })
+    : tcgCards;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -55,8 +168,14 @@ export function CardDetailsModal({
         rarity: rarity || undefined,
         reverseHolo: reverseHolo || undefined,
         firstEdition: firstEdition || undefined,
+        wantUpgrade: wantUpgrade || undefined,
+        forTrade: forTrade || undefined,
         setName: setName.trim() || undefined,
         notes: notes.trim() || undefined,
+        cardId,
+        cardName,
+        cardImage,
+        cardLang: cardImage ? cardLang : undefined,
         collectedAt: details?.collectedAt ?? new Date().toISOString(),
       },
       true,
@@ -74,14 +193,14 @@ export function CardDetailsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-card">
+      <div className="modal-card modal-lg">
         <div className="modal-header">
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <div className="poke-art-box" style={{ width: 64, height: 64 }}>
+            <div className="poke-art-box" style={{ width: 68, height: 68 }}>
               <img
                 src={getPokemonArtworkUrl(pokemon.id)}
                 alt={pokemon.name}
-                style={{ width: 56, height: 56, objectFit: "contain" }}
+                style={{ width: 60, height: 60, objectFit: "contain" }}
               />
             </div>
             <div>
@@ -106,6 +225,7 @@ export function CardDetailsModal({
                   </span>
                 ))}
               </div>
+              <div className="slot-hint-inline">{slotPos.fullLabel}</div>
             </div>
           </div>
 
@@ -113,6 +233,181 @@ export function CardDetailsModal({
             <X size={18} />
           </button>
         </div>
+
+        {/* Atalhos rápidos externos (LigaPokémon & Pokémon.com BR) */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+          <a
+            href={getLigaPokemonSearchUrl(pokemon)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-sm"
+            style={{ textDecoration: "none" }}
+          >
+            <ExternalLink size={13} /> Ver na LigaPokémon
+          </a>
+          <a
+            href={getPokemonOfficialTcgSearchUrl(pokemon)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-sm"
+            style={{ textDecoration: "none" }}
+          >
+            <ExternalLink size={13} /> Cartas Pokémon.com BR
+          </a>
+          <button type="button" className="btn btn-sm" onClick={openCardPicker}>
+            <ImageIcon size={13} />
+            {cardImage ? "Trocar carta real (TCGdex)" : "Escolher carta real (pt-BR)"}
+          </button>
+        </div>
+
+        {/* Preview da carta real selecionada */}
+        {cardImage && (
+          <div className="selected-tcg-banner">
+            <img
+              src={getTcgCardImageUrl(cardImage, "low")}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = getTcgCardImageFallbackUrl(
+                  cardImage,
+                  "low",
+                );
+              }}
+              alt={cardName ?? pokemon.name}
+              className="selected-tcg-thumb"
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: "0.86rem" }}>
+                {cardName ?? pokemon.name}
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                Carta TCG selecionada {cardId ? `· ${cardId}` : ""}
+              </div>
+              <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.4rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setShowPicker(true);
+                    if (tcgCards.length === 0) void loadTcgDexCards(pickerLang);
+                  }}
+                >
+                  Trocar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setCardId(undefined);
+                    setCardName(undefined);
+                    setCardImage(undefined);
+                  }}
+                >
+                  Remover foto da carta
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Seletor de cartas reais via TCGdex */}
+        {showPicker && (
+          <div className="modal-section" style={{ background: "var(--bg)" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.45rem",
+              }}
+            >
+              <strong style={{ fontSize: "0.82rem" }}>
+                Cartas reais ({pickerLangUsed === "pt" ? "Português BR" : "Inglês — fallback"})
+              </strong>
+              <div className="segmented">
+                <button
+                  type="button"
+                  className={pickerLang === "pt" ? "active" : ""}
+                  onClick={() => {
+                    setPickerLang("pt");
+                    void loadTcgDexCards("pt");
+                  }}
+                >
+                  🇧🇷 PT-BR
+                </button>
+                <button
+                  type="button"
+                  className={pickerLang === "en" ? "active" : ""}
+                  onClick={() => {
+                    setPickerLang("en");
+                    void loadTcgDexCards("en");
+                  }}
+                >
+                  🇺🇸 EN
+                </button>
+              </div>
+            </div>
+
+            <div className="search-wrap" style={{ minWidth: 0 }}>
+              <Search size={14} className="search-icon" />
+              <input
+                type="text"
+                className="search-input"
+                style={{ minHeight: 34, fontSize: "0.82rem" }}
+                placeholder="Filtrar por nome ou código da coleção (ex.: sv03.5, ex)..."
+                value={pickerFilter}
+                onChange={(e) => setPickerFilter(e.target.value)}
+              />
+            </div>
+
+            {loadingCards ? (
+              <div
+                style={{
+                  padding: "1.25rem",
+                  textAlign: "center",
+                  fontSize: "0.82rem",
+                  color: "var(--text-muted)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "0.45rem",
+                }}
+              >
+                <RefreshCw size={15} className="spin" /> Buscando cartas na TCGdex...
+              </div>
+            ) : pickerError ? (
+              <div className="alert-box alert-error">{pickerError}</div>
+            ) : (
+              <div className="tcg-picker-grid">
+                {filteredPickerCards.map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    className={`tcg-picker-item ${cardId === card.id ? "selected" : ""}`}
+                    onClick={() => void handleSelectTcgCard(card)}
+                  >
+                    {card.image && (
+                      <img
+                        src={getTcgCardImageUrl(card.image, "low")}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = getTcgCardImageFallbackUrl(
+                            card.image!,
+                            "low",
+                          );
+                        }}
+                        alt={card.name}
+                        loading="lazy"
+                      />
+                    )}
+                    <span className="tcg-picker-caption" title={`${card.name} (${card.id})`}>
+                      {card.name}
+                    </span>
+                    <span className="tcg-picker-sub">{card.id}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
           <div className="grid-2">
@@ -156,6 +451,26 @@ export function CardDetailsModal({
                 onChange={(e) => setFirstEdition(e.target.checked)}
               />
               1ª Edição
+            </label>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={wantUpgrade}
+                onChange={(e) => setWantUpgrade(e.target.checked)}
+              />
+              <Star size={14} color="#d97706" fill={wantUpgrade ? "#d97706" : "none"} />
+              Quero upgrade (arte/raridade)
+            </label>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={forTrade}
+                onChange={(e) => setForTrade(e.target.checked)}
+              />
+              <ArrowLeftRight size={14} color="#2563eb" />
+              Repetida para troca
             </label>
           </div>
 

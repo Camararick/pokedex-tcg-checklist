@@ -42,6 +42,12 @@ export interface CardDetails {
   setName?: string;
   notes?: string;
   collectedAt?: string;
+  cardId?: string;
+  cardName?: string;
+  cardImage?: string;
+  cardLang?: "pt" | "en";
+  wantUpgrade?: boolean;
+  forTrade?: boolean;
 }
 
 export interface BinderData {
@@ -93,6 +99,14 @@ function normalizarCardDetails(raw: unknown): CardDetails {
   if (typeof obj.collectedAt === "string" && obj.collectedAt.trim()) {
     out.collectedAt = obj.collectedAt.trim();
   }
+  if (typeof obj.cardId === "string" && obj.cardId.trim()) out.cardId = obj.cardId.trim();
+  if (typeof obj.cardName === "string" && obj.cardName.trim()) out.cardName = obj.cardName.trim();
+  if (typeof obj.cardImage === "string" && obj.cardImage.trim().startsWith("https://")) {
+    out.cardImage = obj.cardImage.trim();
+  }
+  if (obj.cardLang === "pt" || obj.cardLang === "en") out.cardLang = obj.cardLang;
+  if (obj.wantUpgrade === true) out.wantUpgrade = true;
+  if (obj.forTrade === true) out.forTrade = true;
   return out;
 }
 

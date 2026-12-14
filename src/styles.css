@@ -1306,8 +1306,473 @@ button {
   }
 }
 
+/* Offline Banner */
+.offline-banner {
+  background: var(--warning-bg);
+  border-bottom: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  text-align: center;
+}
+
+/* Slot pill & Upgrade/Trade badges */
+.poke-slot-pill {
+  font-size: 0.65rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0.06rem 0.38rem;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-soft);
+}
+
+.slot-hint-inline {
+  margin-top: 0.35rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.card-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.card-tag.upgrade {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
+.card-tag.trade {
+  background: rgba(37, 99, 235, 0.11);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: #1d4ed8;
+}
+
+[data-theme="dark"] .card-tag.trade {
+  color: #93c5fd;
+}
+
+/* Real TCG Card thumbnail inside PokemonCard */
+.poke-art-box.tcg-card-box {
+  background: transparent;
+  padding: 2px;
+}
+
+.poke-tcg-art {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 5px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.energy-hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.74rem;
+  color: var(--text-soft);
+}
+
+/* TCGdex Card Picker in CardDetailsModal */
+.selected-tcg-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.selected-tcg-thumb {
+  width: 58px;
+  height: 80px;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: var(--shadow-xs);
+  flex-shrink: 0;
+}
+
+.tcg-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 0.5rem;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.tcg-picker-item {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  text-align: center;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.tcg-picker-item:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+}
+
+.tcg-picker-item.selected {
+  border-color: var(--collected-badge);
+  background: var(--collected-bg);
+}
+
+.tcg-picker-item img {
+  width: 100%;
+  aspect-ratio: 245 / 342;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+}
+
+.tcg-picker-caption {
+  font-size: 0.7rem;
+  font-weight: 700;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tcg-picker-sub {
+  font-size: 0.64rem;
+  color: var(--text-soft);
+}
+
+/* Physical Binder View (3x3 / 4x3) */
+.binder-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.binder-toolbar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.7rem 0.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  box-shadow: var(--shadow-xs);
+}
+
+.binder-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.binder-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.binder-page-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.binder-page-jump input {
+  width: 54px;
+  min-height: 34px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.binder-spread {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+.binder-spread.two-pages {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.binder-sheet {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-subtle) 85%, var(--surface)) 0%,
+    var(--bg-subtle) 100%
+  );
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 0.85rem;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.binder-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.binder-sheet-range {
+  margin-left: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.binder-sheet-score {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.16rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.binder-sheet-grid {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.binder-pocket {
+  position: relative;
+  aspect-ratio: 2.5 / 3.45;
+  border-radius: 10px;
+  border: 1.5px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease,
+    box-shadow 0.15s ease;
+  overflow: hidden;
+}
+
+.binder-pocket:hover:not(.empty-pad) {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.binder-pocket.collected {
+  border-style: solid;
+  border-color: var(--collected-border);
+  background: var(--collected-bg);
+}
+
+.binder-pocket.empty-pad {
+  cursor: default;
+  opacity: 0.45;
+  align-items: center;
+  justify-content: center;
+}
+
+.pocket-empty-label {
+  font-size: 0.72rem;
+  color: var(--text-soft);
+}
+
+.pocket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+  z-index: 2;
+}
+
+.pocket-slot-num {
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.pocket-dex {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pocket-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.pocket-mini-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}
+
+.pocket-mini-btn:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.pocket-art-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.15rem 0;
+}
+
+.pocket-art-img {
+  max-width: 82%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.binder-pocket.missing .pocket-art-img {
+  opacity: 0.45;
+  filter: grayscale(0.55);
+}
+
+.pocket-tcg-img {
+  max-width: 96%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+
+.pocket-check-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--collected-badge);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.4);
+}
+
+.pocket-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  z-index: 2;
+}
+
+.pocket-name {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  text-align: center;
+}
+
+.pocket-flags {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  display: inline-flex;
+  gap: 0.15rem;
+  z-index: 2;
+}
+
+.pocket-flag {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+}
+
+.pocket-flag.upgrade {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.pocket-flag.trade {
+  background: rgba(37, 99, 235, 0.15);
+  color: #2563eb;
+}
+
+@media (max-width: 900px) {
+  .binder-spread.two-pages {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Mobile refinements */
 @media (max-width: 640px) {
+  .binder-sheet {
+    padding: 0.55rem;
+  }
+
+  .binder-sheet-grid {
+    gap: 0.35rem;
+  }
+
+  .binder-pocket {
+    padding: 0.25rem;
+  }
+
+  .pocket-dex {
+    display: none;
+  }
+
+  .pocket-name {
+    font-size: 0.66rem;
+  }
+
+  .segmented {
+    overflow-x: auto;
+    max-width: 100%;
+  }
   .header-inner {
     padding: 0.6rem 0.75rem;
   }

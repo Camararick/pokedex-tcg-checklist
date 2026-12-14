@@ -1,5 +1,5 @@
-import { memo, useState } from "react";
-import { Check, SlidersHorizontal } from "lucide-react";
+import { memo, useEffect, useState } from "react";
+import { ArrowLeftRight, Check, ExternalLink, SlidersHorizontal, Star } from "lucide-react";
 import {
   GENERATION_MAP,
   POKEMON_TYPES,
@@ -8,13 +8,21 @@ import {
   getPokemonSpriteFallbackUrl,
   type PokemonEntry,
 } from "@/data/pokedex";
+import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 import { LANGUAGE_LABELS } from "@/lib/tcg-options";
+import {
+  getLigaPokemonSearchUrl,
+  getTcgCardImageFallbackUrl,
+  getTcgCardImageUrl,
+} from "@/lib/tcgdex";
 
 interface PokemonCardProps {
   pokemon: PokemonEntry;
   details?: CardDetails;
   viewMode: "cards" | "grid";
+  displayArt: "pokedex" | "tcg";
+  binderLayout: BinderLayoutSettings;
   onToggle: (id: number) => void;
   onEditDetails: (pokemon: PokemonEntry) => void;
 }
@@ -23,12 +31,18 @@ export const PokemonCard = memo(function PokemonCard({
   pokemon,
   details,
   viewMode,
+  displayArt,
+  binderLayout,
   onToggle,
   onEditDetails,
 }: PokemonCardProps) {
   const collected = Boolean(details);
-  const [imgSrc, setImgSrc] = useState(() => getPokemonArtworkUrl(pokemon.id));
-  const [fallbackTried, setFallbackTried] = useState(false);
+  const useTcgCard = displayArt === "tcg" && Boolean(details?.cardImage);
+  const [fallbackLevel, setFallbackLevel] = useState(0);
+
+  useEffect(() => {
+    setFallbackLevel(0);
+  }, [pokemon.id, details?.cardImage, displayArt]);
 
   const hasCustomDetails = Boolean(
     details &&
@@ -36,17 +50,28 @@ export const PokemonCard = memo(function PokemonCard({
         details.rarity ||
         details.reverseHolo ||
         details.firstEdition ||
+        details.wantUpgrade ||
+        details.forTrade ||
         details.setName ||
+        details.cardImage ||
         details.notes),
   );
 
   const region = GENERATION_MAP[pokemon.gen]?.region ?? `Gen ${pokemon.gen}`;
+  const slotPos = binderLayout.showSlotBadge
+    ? getPokemonBinderSlot(pokemon.id, binderLayout)
+    : null;
 
-  function handleImgError() {
-    if (!fallbackTried) {
-      setFallbackTried(true);
-      setImgSrc(getPokemonSpriteFallbackUrl(pokemon.id));
-    }
+  let imgSrc = getPokemonArtworkUrl(pokemon.id);
+  if (useTcgCard && details?.cardImage) {
+    imgSrc =
+      fallbackLevel === 0
+        ? getTcgCardImageUrl(details.cardImage, "low")
+        : fallbackLevel === 1
+          ? getTcgCardImageFallbackUrl(details.cardImage, "low")
+          : getPokemonArtworkUrl(pokemon.id);
+  } else if (fallbackLevel > 0) {
+    imgSrc = getPokemonSpriteFallbackUrl(pokemon.id);
   }
 
   return (
@@ -63,14 +88,14 @@ export const PokemonCard = memo(function PokemonCard({
         }
       }}
     >
-      <div className="poke-art-box">
+      <div className={`poke-art-box ${useTcgCard ? "tcg-card-box" : ""}`}>
         <img
           src={imgSrc}
           alt={pokemon.name}
           loading="lazy"
           decoding="async"
-          className="poke-art"
-          onError={handleImgError}
+          className={useTcgCard ? "poke-tcg-art" : "poke-art"}
+          onError={() => setFallbackLevel((v) => Math.min(v + 1, 2))}
         />
       </div>
 
@@ -78,6 +103,11 @@ export const PokemonCard = memo(function PokemonCard({
         <div className="poke-meta-row">
           <span className="poke-num">{formatDexNumber(pokemon.id)}</span>
           <span className="poke-region">{region}</span>
+          {slotPos && (
+            <span className="poke-slot-pill" title={slotPos.fullLabel}>
+              {slotPos.shortLabel}
+            </span>
+          )}
         </div>
 
         <h3 className="poke-name" title={pokemon.name}>
@@ -103,6 +133,16 @@ export const PokemonCard = memo(function PokemonCard({
 
         {hasCustomDetails && details && (
           <div className="card-tags">
+            {details.wantUpgrade && (
+              <span className="card-tag upgrade" title="Quero dar upgrade nesta carta">
+                <Star size={10} fill="currentColor" /> Upgrade
+              </span>
+            )}
+            {details.forTrade && (
+              <span className="card-tag trade" title="Tenho repetida para troca">
+                <ArrowLeftRight size={10} /> Troca
+              </span>
+            )}
             {details.language && (
               <span className="card-tag">
                 {LANGUAGE_LABELS[details.language]?.split(" ")[0] ?? details.language}
@@ -133,6 +173,20 @@ export const PokemonCard = memo(function PokemonCard({
         >
           <SlidersHorizontal size={15} />
         </button>
+
+        {!collected && viewMode === "cards" && (
+          <a
+            href={getLigaPokemonSearchUrl(pokemon)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="detail-btn"
+            title={`Buscar ${pokemon.name} na LigaPokémon`}
+            aria-label={`Buscar ${pokemon.name} na LigaPokémon`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ExternalLink size={14} />
+          </a>
+        )}
       </div>
     </article>
   );

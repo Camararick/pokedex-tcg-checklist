@@ -21,7 +21,11 @@ export function exportBinderToCsv(collected: Record<string, CardDetails>): strin
     "Raridade",
     "Reverse_Holo",
     "Primeira_Edicao",
+    "Quero_Upgrade",
+    "Para_Troca",
     "Colecao_Set",
+    "Carta_TCG_ID",
+    "Carta_TCG_Imagem",
     "Observacoes",
   ];
   const lines = [header.join(",")];
@@ -44,7 +48,11 @@ export function exportBinderToCsv(collected: Record<string, CardDetails>): strin
         details?.rarity ?? "",
         details?.reverseHolo ? "Sim" : "",
         details?.firstEdition ? "Sim" : "",
+        details?.wantUpgrade ? "Sim" : "",
+        details?.forTrade ? "Sim" : "",
         details?.setName ?? "",
+        details?.cardId ?? "",
+        details?.cardImage ?? "",
         details?.notes ?? "",
       ]
         .map(csvEscape)
@@ -117,7 +125,11 @@ export function parseCsvToCollected(csvText: string): Record<string, CardDetails
   const colRarity = findCol(["raridade", "rarity"]);
   const colRev = findCol(["reverseholo", "reverse"]);
   const colFirst = findCol(["primeiraedicao", "1stedition", "firstedition", "1ed"]);
+  const colUpgrade = findCol(["queroupgrade", "upgrade"]);
+  const colTrade = findCol(["paratroca", "troca", "fortrade", "trade"]);
   const colSet = findCol(["colecao", "set"]);
+  const colCardId = findCol(["cartatcgid", "cardid"]);
+  const colCardImg = findCol(["cartatcgimagem", "cardimage"]);
   const colNotes = findCol(["observacoes", "notes", "nota"]);
 
   if (colId === -1) {
@@ -134,8 +146,6 @@ export function parseCsvToCollected(csvText: string): Record<string, CardDetails
     const id = parseInt(numMatch[0], 10);
     if (!Number.isFinite(id) || id < 1 || id > 1025) continue;
 
-    // Se existe coluna Possui/Collected, só importa quando verdadeira;
-    // se não existe (lista só de possuídos), importa todas as linhas válidas.
     if (colHas !== -1 && !isTruthyCell(cols[colHas])) {
       continue;
     }
@@ -145,7 +155,13 @@ export function parseCsvToCollected(csvText: string): Record<string, CardDetails
     if (colRarity !== -1 && cols[colRarity]) details.rarity = cols[colRarity];
     if (colRev !== -1 && isTruthyCell(cols[colRev])) details.reverseHolo = true;
     if (colFirst !== -1 && isTruthyCell(cols[colFirst])) details.firstEdition = true;
+    if (colUpgrade !== -1 && isTruthyCell(cols[colUpgrade])) details.wantUpgrade = true;
+    if (colTrade !== -1 && isTruthyCell(cols[colTrade])) details.forTrade = true;
     if (colSet !== -1 && cols[colSet]) details.setName = cols[colSet];
+    if (colCardId !== -1 && cols[colCardId]) details.cardId = cols[colCardId];
+    if (colCardImg !== -1 && cols[colCardImg]?.startsWith("https://")) {
+      details.cardImage = cols[colCardImg];
+    }
     if (colNotes !== -1 && cols[colNotes]) details.notes = cols[colNotes];
 
     out[String(id)] = details;

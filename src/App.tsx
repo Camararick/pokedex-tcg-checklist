@@ -1,30 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
   ArrowUp,
   BookMarked,
+  BookOpen,
   CheckCheck,
   Cloud,
   Download,
   Filter,
+  HardDriveDownload,
+  Image as ImageIcon,
   LayoutGrid,
   LayoutList,
+  MessageCircle,
   Moon,
   Printer,
   RefreshCw,
   Search,
   Share2,
   Square,
+  Star,
   Sun,
   Trash2,
   Upload,
+  WifiOff,
   Wrench,
   X,
 } from "lucide-react";
 import { BackupDialog } from "@/components/BackupDialog";
+import { BinderPageView } from "@/components/BinderPageView";
 import { BindersModal } from "@/components/BindersModal";
 import { CardDetailsModal } from "@/components/CardDetailsModal";
 import { PokemonCard } from "@/components/PokemonCard";
 import { ShareProgressModal } from "@/components/ShareProgressModal";
+import { WhatsAppListModal } from "@/components/WhatsAppListModal";
 import {
   GENERATIONS,
   POKEDEX,
@@ -33,18 +42,33 @@ import {
   type PokemonEntry,
   type PokemonTypeKey,
 } from "@/data/pokedex";
+import {
+  loadBinderLayoutSettings,
+  saveBinderLayoutSettings,
+  type BinderLayoutSettings,
+} from "@/lib/binder-layout";
 import { downloadTextFile, exportBinderToCsv, parseCsvToCollected } from "@/lib/csv-tools";
 import { dataISOEmBrasilia } from "@/lib/data-format";
 import { usePokedexStore } from "@/lib/local-store";
+import { precachePokemonImages } from "@/lib/pwa-offline";
+import {
+  TCG_ENERGIES,
+  TCG_ENERGY_KEYS,
+  getPokemonTcgEnergies,
+  type TcgEnergyKey,
+} from "@/lib/tcg-energy";
 import { CARD_LANGUAGES, CARD_RARITIES } from "@/lib/tcg-options";
 
-type StatusFilter = "all" | "collected" | "missing";
+type StatusFilter = "all" | "collected" | "missing" | "upgrade" | "trade";
 type SortMode = "id-asc" | "id-desc" | "name-asc" | "name-desc";
-type ViewMode = "cards" | "grid";
+type ViewMode = "cards" | "grid" | "binder";
+type DisplayArtMode = "pokedex" | "tcg";
 type TriFilter = "any" | "yes" | "no";
+type TypeFilterSystem = "tcg" | "game";
 
 const THEME_KEY = "pokedex-tcg-theme-v1";
 const VIEW_KEY = "pokedex-tcg-view-v1";
+const ART_KEY = "pokedex-tcg-art-mode-v1";
 const PAGE_CHUNK = 120;
 
 function normalizeQuery(str: string): string {
@@ -89,11 +113,26 @@ export function App() {
     }
   }, [theme]);
 
-  // View mode
+  // Online/offline detection (Melhoria 7)
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  // View mode & display art mode
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_KEY);
-      if (saved === "cards" || saved === "grid") return saved;
+      if (saved === "cards" || saved === "grid" || saved === "binder") return saved;
     } catch {
       // ignore
     }
@@ -108,12 +147,45 @@ export function App() {
     }
   }, [viewMode]);
 
+  const [displayArt, setDisplayArt] = useState<DisplayArtMode>(() => {
+    try {
+      const saved = localStorage.getItem(ART_KEY);
+      if (saved === "pokedex" || saved === "tcg") return saved;
+    } catch {
+      // ignore
+    }
+    return "pokedex";
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ART_KEY, displayArt);
+    } catch {
+      // ignore
+    }
+  }, [displayArt]);
+
+  // Physical binder layout settings (Melhoria 1)
+  const [binderLayout, setBinderLayout] = useState<BinderLayoutSettings>(() =>
+    loadBinderLayoutSettings(),
+  );
+
+  const updateBinderLayout = useCallback((partial: Partial<BinderLayoutSettings>) => {
+    setBinderLayout((prev) => {
+      const next = { ...prev, ...partial };
+      saveBinderLayoutSettings(next);
+      return next;
+    });
+  }, []);
+
   // Filters & sorting
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [genFilter, setGenFilter] = useState<number>(0); // 0 = todas
   const [sortMode, setSortMode] = useState<SortMode>("id-asc");
+  const [typeSystem, setTypeSystem] = useState<TypeFilterSystem>("tcg");
   const [selectedTypes, setSelectedTypes] = useState<PokemonTypeKey[]>([]);
+  const [selectedEnergies, setSelectedEnergies] = useState<TcgEnergyKey[]>([]);
   const [typeMode, setTypeMode] = useState<"or" | "and">("or");
   const [langFilter, setLangFilter] = useState("");
   const [rarityFilter, setRarityFilter] = useState("");
@@ -126,7 +198,11 @@ export function App() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [bindersOpen, setBindersOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [editingPokemon, setEditingPokemon] = useState<PokemonEntry | null>(null);
+
+  // Offline image precache progress
+  const [precaching, setPrecaching] = useState<{ done: number; total: number } | null>(null);
 
   // Toast & scrolling
   const [toast, setToast] = useState<string | null>(null);
@@ -145,12 +221,25 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Progress counts
+  // Progress & tag counts
   const totalCount = POKEDEX.length;
-  const collectedCount = useMemo(
-    () => Object.keys(activeBinder.collected).length,
-    [activeBinder.collected],
-  );
+  const { collectedCount, upgradeCount, tradeCount, tcgArtCount } = useMemo(() => {
+    const entries = Object.values(activeBinder.collected);
+    let upgrades = 0;
+    let trades = 0;
+    let tcgArts = 0;
+    for (const d of entries) {
+      if (d.wantUpgrade) upgrades++;
+      if (d.forTrade) trades++;
+      if (d.cardImage) tcgArts++;
+    }
+    return {
+      collectedCount: entries.length,
+      upgradeCount: upgrades,
+      tradeCount: trades,
+      tcgArtCount: tcgArts,
+    };
+  }, [activeBinder.collected]);
   const collectedPct = (collectedCount / totalCount) * 100;
 
   const genCounts = useMemo(() => {
@@ -166,6 +255,7 @@ export function App() {
 
   const activeAdvancedCount =
     selectedTypes.length +
+    selectedEnergies.length +
     (langFilter ? 1 : 0) +
     (rarityFilter ? 1 : 0) +
     (reverseFilter !== "any" ? 1 : 0) +
@@ -186,8 +276,19 @@ export function App() {
 
       if (statusFilter === "collected" && !isCollected) return false;
       if (statusFilter === "missing" && isCollected) return false;
+      if (statusFilter === "upgrade" && !details?.wantUpgrade) return false;
+      if (statusFilter === "trade" && !details?.forTrade) return false;
 
       if (q && !p.searchKey.includes(q)) return false;
+
+      if (selectedEnergies.length > 0) {
+        const energies = getPokemonTcgEnergies(p.types);
+        if (typeMode === "and") {
+          if (!selectedEnergies.every((en) => energies.includes(en))) return false;
+        } else {
+          if (!selectedEnergies.some((en) => energies.includes(en))) return false;
+        }
+      }
 
       if (selectedTypes.length > 0) {
         if (typeMode === "and") {
@@ -230,6 +331,7 @@ export function App() {
     search,
     genFilter,
     statusFilter,
+    selectedEnergies,
     selectedTypes,
     typeMode,
     langFilter,
@@ -247,6 +349,7 @@ export function App() {
     search,
     genFilter,
     statusFilter,
+    selectedEnergies,
     selectedTypes,
     typeMode,
     langFilter,
@@ -260,7 +363,7 @@ export function App() {
   // Auto-load next chunk on scroll
   useEffect(() => {
     const el = loadMoreRef.current;
-    if (!el || visibleCount >= filteredPokemon.length) return;
+    if (!el || visibleCount >= filteredPokemon.length || viewMode === "binder") return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -271,7 +374,7 @@ export function App() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [visibleCount, filteredPokemon.length]);
+  }, [visibleCount, filteredPokemon.length, viewMode]);
 
   // Expand all before browser print
   useEffect(() => {
@@ -304,11 +407,22 @@ export function App() {
     });
   }
 
+  function toggleEnergyFilter(en: TcgEnergyKey) {
+    setSelectedEnergies((prev) => {
+      if (prev.includes(en)) return prev.filter((item) => item !== en);
+      if (typeMode === "and" && prev.length >= 2) {
+        return [prev[1], en];
+      }
+      return [...prev, en];
+    });
+  }
+
   function clearAllFilters() {
     setSearch("");
     setStatusFilter("all");
     setGenFilter(0);
     setSelectedTypes([]);
+    setSelectedEnergies([]);
     setLangFilter("");
     setRarityFilter("");
     setReverseFilter("any");
@@ -362,10 +476,10 @@ export function App() {
         showToast("Nenhum Pokémon marcado encontrado no CSV.");
         return;
       }
-      const substituir = confirm(
+      const mesclar = confirm(
         `Encontrados ${qtd} Pokémon no CSV.\n\nClique em OK para MESCLAR com o fichário atual ("${activeBinder.name}") ou Cancelar para escolher substituir.`,
       );
-      if (substituir) {
+      if (mesclar) {
         importCollectedMap(map, "merge");
         showToast(`${qtd} Pokémon importados e mesclados!`);
       } else if (
@@ -383,13 +497,54 @@ export function App() {
     }
   }
 
+  async function handlePrecacheVisible() {
+    if (precaching) return;
+    if (!isOnline) {
+      showToast("Conecte-se à internet para baixar as imagens para uso offline.");
+      return;
+    }
+    const targetList =
+      genFilter !== 0
+        ? POKEDEX.filter((p) => p.gen === genFilter)
+        : filteredPokemon.length <= 200
+          ? filteredPokemon
+          : POKEDEX;
+
+    if (
+      targetList.length > 200 &&
+      !confirm(
+        `Baixar em cache offline as imagens de todos os ${targetList.length} Pokémon? (Recomendado no Wi-Fi. Você também pode filtrar por 1 geração antes para baixar mais rápido.)`,
+      )
+    ) {
+      return;
+    }
+
+    setPrecaching({ done: 0, total: targetList.length });
+    const res = await precachePokemonImages(
+      targetList.map((p) => p.id),
+      (done, total) => setPrecaching({ done, total }),
+    );
+    setPrecaching(null);
+    showToast(`${res.cached} imagens salvas no cache offline!`);
+  }
+
   function handlePrint(mode: "current" | "missing") {
+    if (viewMode === "binder") setViewMode("cards");
     if (mode === "missing") {
       setStatusFilter("missing");
     }
     setVisibleCount(POKEDEX.length);
     setTimeout(() => window.print(), 180);
   }
+
+  const scopeLabel = useMemo(() => {
+    if (genFilter !== 0) {
+      const g = GENERATIONS.find((item) => item.id === genFilter);
+      return g ? `${g.label} · ${g.region}` : `Gen ${genFilter}`;
+    }
+    if (search || activeAdvancedCount > 0) return "Filtro atual";
+    return "Pokédex Nacional";
+  }, [genFilter, search, activeAdvancedCount]);
 
   const syncPillText =
     syncStatus === "syncing"
@@ -436,8 +591,19 @@ export function App() {
             <button
               type="button"
               className="btn btn-icon"
+              onClick={() => setWhatsAppOpen(true)}
+              title="Lista para WhatsApp e Trocas"
+              aria-label="Lista para WhatsApp e Trocas"
+              id="btn-whatsapp-list"
+            >
+              <MessageCircle size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-icon"
               onClick={() => setShareOpen(true)}
-              title="Compartilhar progresso"
+              title="Compartilhar progresso em imagem"
               aria-label="Compartilhar progresso"
             >
               <Share2 size={16} />
@@ -459,6 +625,16 @@ export function App() {
           <div className="header-progress-fill" style={{ width: `${collectedPct}%` }} />
         </div>
       </header>
+
+      {!isOnline && (
+        <div className="offline-banner" role="status">
+          <WifiOff size={15} />
+          <span>
+            Modo offline ativo — suas marcações são salvas localmente e sincronizadas no Google
+            Drive ao reconectar.
+          </span>
+        </div>
+      )}
 
       <main className="app-main">
         {/* Progress & Generations panel */}
@@ -492,7 +668,8 @@ export function App() {
 
             <div className="stats-row">
               <div className="stats-big">
-                {collectedCount.toLocaleString("pt-BR")} <span>/ {totalCount.toLocaleString("pt-BR")}</span>
+                {collectedCount.toLocaleString("pt-BR")}{" "}
+                <span>/ {totalCount.toLocaleString("pt-BR")}</span>
               </div>
               <span className="stats-pct">{collectedPct.toFixed(1).replace(".", ",")}%</span>
               <span className="stats-missing">
@@ -501,7 +678,13 @@ export function App() {
             </div>
           </div>
 
-          <div className="progress-bar-track" role="progressbar" aria-valuenow={collectedCount} aria-valuemin={0} aria-valuemax={totalCount}>
+          <div
+            className="progress-bar-track"
+            role="progressbar"
+            aria-valuenow={collectedCount}
+            aria-valuemin={0}
+            aria-valuemax={totalCount}
+          >
             <div className="progress-bar-fill" style={{ width: `${collectedPct}%` }} />
           </div>
 
@@ -554,87 +737,110 @@ export function App() {
 
         {/* Search, Filter & Tools */}
         <section className="controls-panel" aria-label="Busca e filtros">
-          <div className="controls-primary">
-            <div className="search-wrap">
-              <Search size={16} className="search-icon" />
-              <input
-                id="pokedex-search"
-                type="search"
-                className="search-input"
-                placeholder="Buscar por nome em pt-BR, inglês ou nº (ex.: Pikachu, Presa Grande, 0025)..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search && (
+          {viewMode !== "binder" && (
+            <div className="controls-primary">
+              <div className="search-wrap">
+                <Search size={16} className="search-icon" />
+                <input
+                  id="pokedex-search"
+                  type="search"
+                  className="search-input"
+                  placeholder="Buscar por nome em pt-BR, inglês ou nº (ex.: Pikachu, Presa Grande, 0025)..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => setSearch("")}
+                    aria-label="Limpar busca"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="segmented" role="group" aria-label="Filtro de posse">
                 <button
                   type="button"
-                  className="search-clear"
-                  onClick={() => setSearch("")}
-                  aria-label="Limpar busca"
+                  className={statusFilter === "all" ? "active" : ""}
+                  onClick={() => setStatusFilter("all")}
                 >
-                  <X size={14} />
+                  Todos
                 </button>
-              )}
+                <button
+                  type="button"
+                  className={statusFilter === "collected" ? "active" : ""}
+                  onClick={() => setStatusFilter("collected")}
+                >
+                  Tenho
+                </button>
+                <button
+                  type="button"
+                  className={statusFilter === "missing" ? "active" : ""}
+                  onClick={() => setStatusFilter("missing")}
+                >
+                  Faltando
+                </button>
+                <button
+                  type="button"
+                  className={statusFilter === "upgrade" ? "active" : ""}
+                  onClick={() => setStatusFilter("upgrade")}
+                  title="Cartas que você já tem, mas quer dar upgrade"
+                >
+                  ★ Upgrade{upgradeCount > 0 ? ` (${upgradeCount})` : ""}
+                </button>
+                <button
+                  type="button"
+                  className={statusFilter === "trade" ? "active" : ""}
+                  onClick={() => setStatusFilter("trade")}
+                  title="Cartas repetidas disponíveis para troca"
+                >
+                  ⇄ Troca{tradeCount > 0 ? ` (${tradeCount})` : ""}
+                </button>
+              </div>
             </div>
-
-            <div className="segmented" role="group" aria-label="Filtro de posse">
-              <button
-                type="button"
-                className={statusFilter === "all" ? "active" : ""}
-                onClick={() => setStatusFilter("all")}
-              >
-                Todos
-              </button>
-              <button
-                type="button"
-                className={statusFilter === "collected" ? "active" : ""}
-                onClick={() => setStatusFilter("collected")}
-              >
-                Tenho
-              </button>
-              <button
-                type="button"
-                className={statusFilter === "missing" ? "active" : ""}
-                onClick={() => setStatusFilter("missing")}
-              >
-                Faltando
-              </button>
-            </div>
-          </div>
+          )}
 
           <div className="controls-secondary">
             <div className="controls-group">
-              <select
-                aria-label="Ordenar Pokémon"
-                className="select-input"
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as SortMode)}
-              >
-                <option value="id-asc">Número (1 → 1025)</option>
-                <option value="id-desc">Número (1025 → 1)</option>
-                <option value="name-asc">Nome (A → Z)</option>
-                <option value="name-desc">Nome (Z → A)</option>
-              </select>
-
-              <button
-                type="button"
-                className={`btn btn-sm ${showFilters || activeAdvancedCount > 0 ? "btn-primary" : ""}`}
-                onClick={() => setShowFilters((v) => !v)}
-              >
-                <Filter size={14} />
-                Filtros
-                {activeAdvancedCount > 0 && (
-                  <span
-                    className="filter-badge"
-                    style={{
-                      background: "rgba(255,255,255,0.22)",
-                      color: "#fff",
-                    }}
+              {viewMode !== "binder" && (
+                <>
+                  <select
+                    aria-label="Ordenar Pokémon"
+                    className="select-input"
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as SortMode)}
                   >
-                    {activeAdvancedCount}
-                  </span>
-                )}
-              </button>
+                    <option value="id-asc">Número (1 → 1025)</option>
+                    <option value="id-desc">Número (1025 → 1)</option>
+                    <option value="name-asc">Nome (A → Z)</option>
+                    <option value="name-desc">Nome (Z → A)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${showFilters || activeAdvancedCount > 0 ? "btn-primary" : ""}`}
+                    onClick={() => setShowFilters((v) => !v)}
+                    id="btn-toggle-filters"
+                  >
+                    <Filter size={14} />
+                    Filtros
+                    {activeAdvancedCount > 0 && (
+                      <span
+                        className="filter-badge"
+                        style={{
+                          background: "rgba(255,255,255,0.22)",
+                          color: "#fff",
+                        }}
+                      >
+                        {activeAdvancedCount}
+                      </span>
+                    )}
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -642,6 +848,18 @@ export function App() {
                 onClick={() => setShowTools((v) => !v)}
               >
                 <Wrench size={14} /> Ações & CSV
+              </button>
+
+              <button
+                type="button"
+                className={`btn btn-sm ${displayArt === "tcg" ? "btn-primary" : ""}`}
+                onClick={() => setDisplayArt((m) => (m === "pokedex" ? "tcg" : "pokedex"))}
+                title="Alternar entre arte oficial da Pokédex e foto da carta real escolhida na TCGdex"
+                id="btn-toggle-art"
+              >
+                <ImageIcon size={14} />
+                {displayArt === "tcg" ? "Carta Real" : "Arte Pokédex"}
+                {tcgArtCount > 0 && displayArt === "pokedex" ? ` (${tcgArtCount})` : ""}
               </button>
             </div>
 
@@ -651,6 +869,7 @@ export function App() {
                 className={viewMode === "cards" ? "active" : ""}
                 onClick={() => setViewMode("cards")}
                 title="Cartões com foto ao lado"
+                id="btn-view-cards"
               >
                 <LayoutList size={15} />
               </button>
@@ -659,17 +878,48 @@ export function App() {
                 className={viewMode === "grid" ? "active" : ""}
                 onClick={() => setViewMode("grid")}
                 title="Grade compacta"
+                id="btn-view-grid"
               >
                 <LayoutGrid size={15} />
+              </button>
+              <button
+                type="button"
+                className={viewMode === "binder" ? "active" : ""}
+                onClick={() => setViewMode("binder")}
+                title="Modo Pasta Física (3×3 ou 4×3)"
+                id="btn-view-binder"
+                style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+              >
+                <BookOpen size={15} />
+                <span className="hide-mobile">Pasta</span>
               </button>
             </div>
           </div>
 
-          {showFilters && (
+          {showFilters && viewMode !== "binder" && (
             <div className="advanced-panel">
               <div>
                 <div className="filter-section-head">
-                  <span className="filter-label">Filtrar por Tipo</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <span className="filter-label">Filtrar por</span>
+                    <div className="segmented">
+                      <button
+                        type="button"
+                        className={typeSystem === "tcg" ? "active" : ""}
+                        onClick={() => setTypeSystem("tcg")}
+                      >
+                        Energia TCG (10)
+                      </button>
+                      <button
+                        type="button"
+                        className={typeSystem === "game" ? "active" : ""}
+                        onClick={() => setTypeSystem("game")}
+                      >
+                        Tipos dos Jogos (18)
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="segmented">
                     <button
                       type="button"
@@ -684,37 +934,74 @@ export function App() {
                       onClick={() => {
                         setTypeMode("and");
                         setSelectedTypes((prev) => prev.slice(0, 2));
+                        setSelectedEnergies((prev) => prev.slice(0, 2));
                       }}
                     >
                       Todos (E • máx. 2)
                     </button>
                   </div>
                 </div>
-                <div className="types-grid">
-                  {POKEMON_TYPE_KEYS.map((key) => {
-                    const meta = POKEMON_TYPES[key];
-                    const active = selectedTypes.includes(key);
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`type-filter-chip ${active ? "active" : ""}`}
-                        style={
-                          active
-                            ? { backgroundColor: meta.bg, color: meta.fg }
-                            : undefined
-                        }
-                        onClick={() => toggleTypeFilter(key)}
-                      >
-                        <span
-                          className="type-dot"
-                          style={{ backgroundColor: active ? meta.fg : meta.bg }}
-                        />
-                        {meta.label}
-                      </button>
-                    );
-                  })}
-                </div>
+
+                {typeSystem === "tcg" ? (
+                  <>
+                    <div className="types-grid">
+                      {TCG_ENERGY_KEYS.map((key) => {
+                        const meta = TCG_ENERGIES[key];
+                        const active = selectedEnergies.includes(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`type-filter-chip ${active ? "active" : ""}`}
+                            title={`Energia ${meta.label} (${meta.hint})`}
+                            style={
+                              active
+                                ? { backgroundColor: meta.bg, color: meta.fg }
+                                : undefined
+                            }
+                            onClick={() => toggleEnergyFilter(key)}
+                          >
+                            <span
+                              className="type-dot"
+                              style={{ backgroundColor: active ? meta.fg : meta.bg }}
+                            />
+                            {meta.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="energy-hint">
+                      Agrupamento oficial do Pokémon TCG atual (ex.: Água inclui Gelo; Luta inclui
+                      Terrestre e Pedra; Psíquico inclui Fantasma e Fada; Sombrio inclui Venenoso).
+                    </p>
+                  </>
+                ) : (
+                  <div className="types-grid">
+                    {POKEMON_TYPE_KEYS.map((key) => {
+                      const meta = POKEMON_TYPES[key];
+                      const active = selectedTypes.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`type-filter-chip ${active ? "active" : ""}`}
+                          style={
+                            active
+                              ? { backgroundColor: meta.bg, color: meta.fg }
+                              : undefined
+                          }
+                          onClick={() => toggleTypeFilter(key)}
+                        >
+                          <span
+                            className="type-dot"
+                            style={{ backgroundColor: active ? meta.fg : meta.bg }}
+                          />
+                          {meta.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -726,6 +1013,7 @@ export function App() {
                       className="btn btn-ghost btn-sm"
                       onClick={() => {
                         setSelectedTypes([]);
+                        setSelectedEnergies([]);
                         setLangFilter("");
                         setRarityFilter("");
                         setReverseFilter("any");
@@ -792,11 +1080,26 @@ export function App() {
 
           {showTools && (
             <div className="tools-bar">
-              <button type="button" className="btn btn-sm" onClick={() => handleBulkVisible(true)}>
-                <CheckCheck size={14} /> Marcar exibidos ({filteredPokemon.length})
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => handleBulkVisible(false)}>
-                <Square size={14} /> Desmarcar exibidos
+              {viewMode !== "binder" && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => handleBulkVisible(true)}
+                  >
+                    <CheckCheck size={14} /> Marcar exibidos ({filteredPokemon.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => handleBulkVisible(false)}
+                  >
+                    <Square size={14} /> Desmarcar exibidos
+                  </button>
+                </>
+              )}
+              <button type="button" className="btn btn-sm" onClick={() => setWhatsAppOpen(true)}>
+                <MessageCircle size={14} /> Lista WhatsApp
               </button>
               <button type="button" className="btn btn-sm" onClick={handleExportCsv}>
                 <Download size={14} /> Exportar CSV
@@ -823,6 +1126,30 @@ export function App() {
               </button>
               <button
                 type="button"
+                className="btn btn-sm"
+                disabled={Boolean(precaching)}
+                onClick={() => void handlePrecacheVisible()}
+                title="Baixar imagens em cache para usar sem internet em lojas e eventos"
+              >
+                {precaching ? (
+                  <RefreshCw size={14} className="spin" />
+                ) : (
+                  <HardDriveDownload size={14} />
+                )}
+                {precaching
+                  ? `Cache ${precaching.done}/${precaching.total}`
+                  : "Salvar imagens offline"}
+              </button>
+              <label className="checkbox-row" style={{ fontSize: "0.78rem", marginLeft: "0.25rem" }}>
+                <input
+                  type="checkbox"
+                  checked={binderLayout.showSlotBadge}
+                  onChange={(e) => updateBinderLayout({ showSlotBadge: e.target.checked })}
+                />
+                Mostrar nº da pasta/página nos cartões
+              </label>
+              <button
+                type="button"
                 className="btn btn-danger btn-sm"
                 onClick={() => {
                   if (collectedCount === 0) return;
@@ -842,68 +1169,93 @@ export function App() {
           )}
         </section>
 
-        {/* Results info */}
-        <div className="results-meta">
-          <span>
-            Exibindo <strong>{filteredPokemon.length.toLocaleString("pt-BR")}</strong> Pokémon
-            {genFilter !== 0
-              ? ` • ${GENERATIONS.find((g) => g.id === genFilter)?.region}`
-              : ""}
-          </span>
-          {(search || statusFilter !== "all" || genFilter !== 0 || activeAdvancedCount > 0) && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={clearAllFilters}>
-              Limpar filtros
-            </button>
-          )}
-        </div>
-
-        {/* Checklist Grid / Cards */}
-        {filteredPokemon.length === 0 ? (
-          <div className="empty-state">
-            <Search size={34} />
-            <h3>Nenhum Pokémon encontrado</h3>
-            <p>Tente ajustar a busca ou limpar os filtros ativos.</p>
-            <button type="button" className="btn btn-primary" onClick={clearAllFilters}>
-              Mostrar todos os 1.025 Pokémon
-            </button>
-          </div>
+        {/* Main Content: Physical Binder View OR Cards / Compact Grid */}
+        {viewMode === "binder" ? (
+          <BinderPageView
+            collected={activeBinder.collected}
+            settings={binderLayout}
+            displayArt={displayArt}
+            genFilter={genFilter}
+            onUpdateSettings={updateBinderLayout}
+            onToggle={togglePokemon}
+            onEditDetails={setEditingPokemon}
+          />
         ) : (
           <>
-            <section
-              className={viewMode === "cards" ? "pokemon-list-cards" : "pokemon-grid-compact"}
-              aria-label="Lista de Pokémon"
-            >
-              {visiblePokemon.map((pokemon) => (
-                <PokemonCard
-                  key={pokemon.id}
-                  pokemon={pokemon}
-                  details={activeBinder.collected[String(pokemon.id)]}
-                  viewMode={viewMode}
-                  onToggle={togglePokemon}
-                  onEditDetails={setEditingPokemon}
-                />
-              ))}
-            </section>
-
-            {visibleCount < filteredPokemon.length && (
-              <div ref={loadMoreRef} className="load-more-wrap">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() =>
-                    setVisibleCount((prev) => Math.min(prev + PAGE_CHUNK, filteredPokemon.length))
-                  }
-                >
-                  Carregar mais ({filteredPokemon.length - visibleCount} restantes)
+            <div className="results-meta">
+              <span>
+                Exibindo <strong>{filteredPokemon.length.toLocaleString("pt-BR")}</strong> Pokémon
+                {genFilter !== 0
+                  ? ` • ${GENERATIONS.find((g) => g.id === genFilter)?.region}`
+                  : ""}
+                {statusFilter === "upgrade" ? " • Buscando Upgrade" : ""}
+                {statusFilter === "trade" ? " • Repetidas para Troca" : ""}
+              </span>
+              {(search || statusFilter !== "all" || genFilter !== 0 || activeAdvancedCount > 0) && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={clearAllFilters}>
+                  Limpar filtros
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => setVisibleCount(filteredPokemon.length)}
-                >
-                  Mostrar todos
+              )}
+            </div>
+
+            {filteredPokemon.length === 0 ? (
+              <div className="empty-state">
+                {statusFilter === "upgrade" ? (
+                  <Star size={34} />
+                ) : statusFilter === "trade" ? (
+                  <ArrowLeftRight size={34} />
+                ) : (
+                  <Search size={34} />
+                )}
+                <h3>Nenhum Pokémon encontrado</h3>
+                <p>Tente ajustar a busca ou limpar os filtros ativos.</p>
+                <button type="button" className="btn btn-primary" onClick={clearAllFilters}>
+                  Mostrar todos os 1.025 Pokémon
                 </button>
               </div>
+            ) : (
+              <>
+                <section
+                  className={viewMode === "cards" ? "pokemon-list-cards" : "pokemon-grid-compact"}
+                  aria-label="Lista de Pokémon"
+                >
+                  {visiblePokemon.map((pokemon) => (
+                    <PokemonCard
+                      key={pokemon.id}
+                      pokemon={pokemon}
+                      details={activeBinder.collected[String(pokemon.id)]}
+                      viewMode={viewMode}
+                      displayArt={displayArt}
+                      binderLayout={binderLayout}
+                      onToggle={togglePokemon}
+                      onEditDetails={setEditingPokemon}
+                    />
+                  ))}
+                </section>
+
+                {visibleCount < filteredPokemon.length && (
+                  <div ref={loadMoreRef} className="load-more-wrap">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        setVisibleCount((prev) =>
+                          Math.min(prev + PAGE_CHUNK, filteredPokemon.length),
+                        )
+                      }
+                    >
+                      Carregar mais ({filteredPokemon.length - visibleCount} restantes)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => setVisibleCount(filteredPokemon.length)}
+                    >
+                      Mostrar todos
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </>
         )}
@@ -924,6 +1276,7 @@ export function App() {
       <CardDetailsModal
         pokemon={editingPokemon}
         details={editingPokemon ? activeBinder.collected[String(editingPokemon.id)] : undefined}
+        binderLayout={binderLayout}
         onClose={() => setEditingPokemon(null)}
         onSave={saveCardDetails}
       />
@@ -934,6 +1287,14 @@ export function App() {
         open={shareOpen}
         binder={activeBinder}
         onClose={() => setShareOpen(false)}
+      />
+      <WhatsAppListModal
+        open={whatsAppOpen}
+        binderName={activeBinder.name}
+        scopeLabel={scopeLabel}
+        scopedPokemon={filteredPokemon}
+        collected={activeBinder.collected}
+        onClose={() => setWhatsAppOpen(false)}
       />
 
       {toast && (
