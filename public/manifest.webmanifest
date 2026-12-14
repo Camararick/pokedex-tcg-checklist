@@ -1,0 +1,18 @@
+{
+  "name": "Pokédex TCG Checklist",
+  "short_name": "Pokédex TCG",
+  "description": "Checklist completa da Pokédex Nacional (1.025 Pokémon) para cartas Pokémon TCG em pt-BR com sincronização no Google Drive.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f8f7f4",
+  "theme_color": "#dc2626",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
