@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { ArrowLeftRight, Check, ExternalLink, SlidersHorizontal, Star } from "lucide-react";
+import { ArrowLeftRight, Check, ExternalLink, Star } from "lucide-react";
 import {
   GENERATION_MAP,
   POKEMON_TYPES,
@@ -77,14 +77,15 @@ export const PokemonCard = memo(function PokemonCard({
   return (
     <article
       className={`poke-card ${collected ? "collected" : ""} ${viewMode === "grid" ? "compact" : ""}`}
-      onClick={() => onToggle(pokemon.id)}
-      role="checkbox"
-      aria-checked={collected}
+      onClick={() => onEditDetails(pokemon)}
+      role="button"
+      aria-label={`Abrir configurações de ${pokemon.name}`}
       tabIndex={0}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onToggle(pokemon.id);
+          onEditDetails(pokemon);
         }
       }}
     >
@@ -157,21 +158,27 @@ export const PokemonCard = memo(function PokemonCard({
       </div>
 
       <div className="poke-actions">
-        <div className="check-circle" aria-hidden="true">
-          <Check size={16} strokeWidth={3} />
-        </div>
-
         <button
           type="button"
-          className={`detail-btn ${hasCustomDetails ? "has-info" : ""}`}
-          title="Detalhes da carta TCG"
-          aria-label={`Detalhes da carta de ${pokemon.name}`}
+          className="check-circle"
+          role="checkbox"
+          aria-checked={collected}
+          title={
+            collected
+              ? `Remover ${pokemon.name} da coleção`
+              : `Adicionar ${pokemon.name} à coleção`
+          }
+          aria-label={
+            collected
+              ? `Remover ${pokemon.name} da coleção`
+              : `Adicionar ${pokemon.name} à coleção`
+          }
           onClick={(e) => {
             e.stopPropagation();
-            onEditDetails(pokemon);
+            onToggle(pokemon.id);
           }}
         >
-          <SlidersHorizontal size={15} />
+          <Check size={16} strokeWidth={3} />
         </button>
 
         {!collected && viewMode === "cards" && (

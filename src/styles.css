@@ -258,6 +258,16 @@ button {
   filter: brightness(0.96);
 }
 
+.btn-collected {
+  color: #ffffff;
+  border-color: var(--collected-badge);
+  background: var(--collected-badge);
+}
+
+.btn-collected:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
 .btn-sm {
   min-height: 32px;
   padding: 0.3rem 0.62rem;
@@ -969,6 +979,7 @@ button {
   position: absolute;
   top: 0.42rem;
   right: 0.42rem;
+  z-index: 2;
   flex-direction: row;
   gap: 0.25rem;
 }
@@ -976,18 +987,37 @@ button {
 .check-circle {
   width: 30px;
   height: 30px;
+  padding: 0;
   border-radius: 50%;
   border: 2px solid var(--border-strong);
   background: var(--surface);
   color: transparent;
   display: grid;
   place-items: center;
-  transition: all 0.16s ease;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease,
+    transform 0.12s ease;
+}
+
+.check-circle:hover {
+  border-color: var(--collected-badge);
+  color: var(--text-soft);
+  transform: scale(1.08);
+}
+
+.check-circle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .poke-card.collected .check-circle {
   border-color: var(--collected-badge);
   background: var(--collected-badge);
+  color: #ffffff;
+}
+
+.poke-card.collected .check-circle:hover {
   color: #ffffff;
 }
 
@@ -1111,6 +1141,36 @@ button {
 .modal-close:hover {
   background: var(--bg-subtle);
   color: var(--text);
+}
+
+.modal-collection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.modal-collection-bar.is-collected {
+  background: var(--collected-bg);
+  border-color: var(--collected-border);
+}
+
+.collection-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.collection-status-pill.collected {
+  color: var(--collected-accent);
 }
 
 .modal-section {
@@ -1876,14 +1936,41 @@ button {
   position: absolute;
   right: 2px;
   bottom: 2px;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border-radius: 50%;
-  background: var(--collected-badge);
-  color: #ffffff;
+  border: 2px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: transparent;
   display: grid;
   place-items: center;
+  cursor: pointer;
+  z-index: 3;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease,
+    transform 0.12s ease;
+}
+
+.pocket-check-badge:hover {
+  border-color: var(--collected-badge);
+  color: var(--text-soft);
+  transform: scale(1.08);
+}
+
+.pocket-check-badge:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.pocket-check-badge.checked {
+  border-color: var(--collected-badge);
+  background: var(--collected-badge);
+  color: #ffffff;
   box-shadow: 0 2px 6px rgba(22, 163, 74, 0.4);
+}
+
+.pocket-check-badge.checked:hover {
+  color: #ffffff;
 }
 
 .pocket-footer {

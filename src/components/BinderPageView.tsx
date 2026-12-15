@@ -7,7 +7,6 @@ import {
   ChevronRight,
   ExternalLink,
   Search,
-  SlidersHorizontal,
   Star,
 } from "lucide-react";
 import {
@@ -100,14 +99,15 @@ function BinderPocket({
   return (
     <div
       className={`binder-pocket ${isCollected ? "collected" : "missing"} ${useTcgCard ? "has-tcg-art" : ""}`}
-      role="checkbox"
-      aria-checked={isCollected}
+      role="button"
+      aria-label={`Abrir configurações de ${pokemon.name}`}
       tabIndex={0}
-      onClick={() => onToggle(pokemon.id)}
+      onClick={() => onEditDetails(pokemon)}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onToggle(pokemon.id);
+          onEditDetails(pokemon);
         }
       }}
     >
@@ -128,18 +128,6 @@ function BinderPocket({
               <ExternalLink size={12} />
             </a>
           )}
-          <button
-            type="button"
-            className="pocket-mini-btn"
-            title="Detalhes da carta TCG"
-            aria-label={`Detalhes de ${pokemon.name}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onEditDetails(pokemon);
-            }}
-          >
-            <SlidersHorizontal size={12} />
-          </button>
         </div>
       </div>
 
@@ -166,11 +154,28 @@ function BinderPocket({
             )}
           </div>
         )}
-        {isCollected && (
-          <span className="pocket-check-badge" aria-hidden="true">
-            <Check size={12} strokeWidth={3} />
-          </span>
-        )}
+        <button
+          type="button"
+          className={`pocket-check-badge ${isCollected ? "checked" : ""}`}
+          role="checkbox"
+          aria-checked={isCollected}
+          title={
+            isCollected
+              ? `Remover ${pokemon.name} da coleção`
+              : `Adicionar ${pokemon.name} à coleção`
+          }
+          aria-label={
+            isCollected
+              ? `Remover ${pokemon.name} da coleção`
+              : `Adicionar ${pokemon.name} à coleção`
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle(pokemon.id);
+          }}
+        >
+          <Check size={12} strokeWidth={3} />
+        </button>
       </div>
 
       <div className="pocket-footer">

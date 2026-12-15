@@ -157,6 +157,8 @@ export function CardDetailsModal({
   const pickerReqIdRef = useRef(0);
   const resolvedUrlsRef = useRef<Record<string, string>>({});
 
+  const pokemonId = pokemon?.id ?? null;
+
   useEffect(() => {
     if (!pokemon) return;
     pickerReqIdRef.current++;
@@ -182,7 +184,7 @@ export function CardDetailsModal({
     setTcgCards([]);
     setEnOnlyCount(0);
     setZoomedCard(null);
-  }, [pokemon, details]);
+  }, [pokemonId]);
 
   useEffect(() => {
     setPickerVisibleCount(PICKER_PAGE_SIZE);
@@ -343,28 +345,28 @@ export function CardDetailsModal({
     : tcgCards;
   const visiblePickerCards = filteredPickerCards.slice(0, pickerVisibleCount);
 
+  function buildCardDetailsPayload(): CardDetails {
+    return {
+      language: language || undefined,
+      rarity: rarity || undefined,
+      reverseHolo: reverseHolo || undefined,
+      firstEdition: firstEdition || undefined,
+      wantUpgrade: wantUpgrade || undefined,
+      forTrade: forTrade || undefined,
+      setName: setName.trim() || undefined,
+      notes: notes.trim() || undefined,
+      cardId,
+      cardName,
+      cardImage,
+      cardLang: cardImage ? cardLang : undefined,
+      collectedAt: details?.collectedAt ?? new Date().toISOString(),
+    };
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!pokemon) return;
-    onSave(
-      pokemon.id,
-      {
-        language: language || undefined,
-        rarity: rarity || undefined,
-        reverseHolo: reverseHolo || undefined,
-        firstEdition: firstEdition || undefined,
-        wantUpgrade: wantUpgrade || undefined,
-        forTrade: forTrade || undefined,
-        setName: setName.trim() || undefined,
-        notes: notes.trim() || undefined,
-        cardId,
-        cardName,
-        cardImage,
-        cardLang: cardImage ? cardLang : undefined,
-        collectedAt: details?.collectedAt ?? new Date().toISOString(),
-      },
-      true,
-    );
+    onSave(pokemon.id, buildCardDetailsPayload(), true);
     onClose();
   }
 
@@ -417,6 +419,38 @@ export function CardDetailsModal({
           <button type="button" className="modal-close" onClick={onClose} aria-label="Fechar">
             <X size={18} />
           </button>
+        </div>
+
+        <div className={`modal-collection-bar ${isCollected ? "is-collected" : ""}`}>
+          <span className={`collection-status-pill ${isCollected ? "collected" : ""}`}>
+            {isCollected ? (
+              <>
+                <Check size={13} strokeWidth={3} /> Na coleção
+              </>
+            ) : (
+              "Ainda não está na coleção"
+            )}
+          </span>
+
+          {isCollected ? (
+            <button
+              type="button"
+              id="btn-modal-toggle-collected"
+              className="btn btn-danger btn-sm"
+              onClick={() => onSave(pokemon.id, {}, false)}
+            >
+              <Trash2 size={14} /> Remover da coleção
+            </button>
+          ) : (
+            <button
+              type="button"
+              id="btn-modal-toggle-collected"
+              className="btn btn-collected btn-sm"
+              onClick={() => onSave(pokemon.id, buildCardDetailsPayload(), true)}
+            >
+              <Check size={14} strokeWidth={3} /> Adicionar à coleção
+            </button>
+          )}
         </div>
 
         {showEvolutionLine && (
@@ -890,28 +924,13 @@ export function CardDetailsModal({
             />
           </label>
 
-          <div className="modal-footer" style={{ justifyContent: "space-between" }}>
-            {isCollected ? (
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={() => {
-                  onSave(pokemon.id, {}, false);
-                  onClose();
-                }}
-              >
-                <Trash2 size={14} /> Desmarcar carta
-              </button>
-            ) : (
-              <span />
-            )}
-
+          <div className="modal-footer" style={{ justifyContent: "flex-end" }}>
             <div style={{ display: "flex", gap: "0.45rem" }}>
               <button type="button" className="btn" onClick={onClose}>
                 Cancelar
               </button>
               <button type="submit" className="btn btn-primary">
-                <Check size={16} /> {isCollected ? "Salvar detalhes" : "Marcar e salvar"}
+                <Check size={16} /> {isCollected ? "Salvar detalhes" : "Adicionar e salvar"}
               </button>
             </div>
           </div>
