@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { ArrowLeftRight, Check, ExternalLink, Star } from "lucide-react";
+import { ArrowLeftRight, Check, Star } from "lucide-react";
 import {
   GENERATION_MAP,
   POKEMON_TYPES,
@@ -15,11 +15,7 @@ import {
 } from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 import { LANGUAGE_LABELS } from "@/lib/tcg-options";
-import {
-  getLigaPokemonSearchUrl,
-  getTcgCardImageFallbackUrl,
-  getTcgCardImageUrl,
-} from "@/lib/tcgdex";
+import { getTcgCardImageFallbackUrl, getTcgCardImageUrl } from "@/lib/tcgdex";
 
 interface PokemonCardProps {
   pokemon: PokemonEntry;
@@ -197,20 +193,6 @@ export const PokemonCard = memo(function PokemonCard({
         >
           <Check size={16} strokeWidth={3} />
         </button>
-
-        {!collected && viewMode === "cards" && (
-          <a
-            href={getLigaPokemonSearchUrl(pokemon)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="detail-btn"
-            title={`Buscar ${pokemon.name} na LigaPokémon`}
-            aria-label={`Buscar ${pokemon.name} na LigaPokémon`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ExternalLink size={14} />
-          </a>
-        )}
       </div>
     </article>
   );

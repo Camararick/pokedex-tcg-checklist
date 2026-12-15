@@ -5,7 +5,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Search,
   Star,
 } from "lucide-react";
@@ -24,11 +23,7 @@ import {
   type CustomBinderPosition,
 } from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
-import {
-  getLigaPokemonSearchUrl,
-  getTcgCardImageFallbackUrl,
-  getTcgCardImageUrl,
-} from "@/lib/tcgdex";
+import { getTcgCardImageFallbackUrl, getTcgCardImageUrl } from "@/lib/tcgdex";
 
 interface BinderPageViewProps {
   collected: Record<string, CardDetails>;
@@ -123,21 +118,6 @@ function BinderPocket({
       <div className="pocket-top">
         <span className="pocket-slot-num">#{slotNumber}</span>
         <span className="pocket-dex">{formatDexNumber(pokemon.id)}</span>
-        <div className="pocket-top-actions">
-          {!isCollected && (
-            <a
-              href={getLigaPokemonSearchUrl(pokemon)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pocket-mini-btn"
-              title={`Buscar ${pokemon.name} na LigaPokémon`}
-              aria-label={`Ver ${pokemon.name} na LigaPokémon`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <ExternalLink size={12} />
-            </a>
-          )}
-        </div>
       </div>
 
       <div className="pocket-art-wrap">

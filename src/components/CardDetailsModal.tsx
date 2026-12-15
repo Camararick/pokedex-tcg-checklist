@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BookMarked,
   Check,
+  ChevronDown,
   ChevronRight,
   ExternalLink,
   GitBranch,
@@ -159,6 +160,7 @@ export function CardDetailsModal({
   const [notes, setNotes] = useState("");
   const [customBinderInput, setCustomBinderInput] = useState("");
   const [customPageInput, setCustomPageInput] = useState("");
+  const [showLocationEditor, setShowLocationEditor] = useState(false);
 
   // Carta real TCGdex
   const [cardId, setCardId] = useState<string | undefined>(undefined);
@@ -195,6 +197,7 @@ export function CardDetailsModal({
     setNotes(details?.notes ?? "");
     setCustomBinderInput(savedPos?.binderNumber ? String(savedPos.binderNumber) : "");
     setCustomPageInput(savedPos?.pageNumber ? String(savedPos.pageNumber) : "");
+    setShowLocationEditor(false);
     setCardId(details?.cardId);
     setCardName(details?.cardName);
     setCardImage(details?.cardImage);
@@ -977,70 +980,89 @@ export function CardDetailsModal({
           </div>
 
           <div className="location-override-box">
-            <div className="location-override-head">
+            <button
+              type="button"
+              id="btn-toggle-location-panel"
+              className="location-override-toggle"
+              aria-expanded={showLocationEditor}
+              onClick={() => setShowLocationEditor((v) => !v)}
+            >
               <div className="location-override-title">
                 <BookMarked size={14} color="var(--primary)" />
                 <span>Posição na pasta física</span>
                 <span className={`location-badge ${effectiveSlotPos.isCustom ? "custom" : ""}`}>
-                  {effectiveSlotPos.isCustom ? "Personalizado" : "Padrão"}
+                  {effectiveSlotPos.isCustom
+                    ? `Personalizado · ${effectiveSlotPos.shortLabel}`
+                    : "Padrão"}
                 </span>
               </div>
-              <button
-                type="button"
-                id="btn-reset-card-location"
-                className="btn btn-ghost btn-sm"
-                disabled={!hasSavedOrDraftCustom}
-                onClick={handleResetLocation}
-                title="Voltar pasta e página desta carta ao cálculo automático padrão"
-              >
-                <RotateCcw size={13} /> Redefinir para padrão
-              </button>
-            </div>
+              <ChevronDown
+                size={15}
+                className={`location-override-chevron ${showLocationEditor ? "open" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
 
-            <p className="location-override-default">
-              Padrão automático: {defaultSlotPos.fullLabel}
-            </p>
+            {showLocationEditor && (
+              <div className="location-override-body">
+                <div className="location-override-head">
+                  <p className="location-override-default">
+                    Padrão automático: {defaultSlotPos.fullLabel}
+                  </p>
+                  <button
+                    type="button"
+                    id="btn-reset-card-location"
+                    className="btn btn-ghost btn-sm"
+                    disabled={!hasSavedOrDraftCustom}
+                    onClick={handleResetLocation}
+                    title="Voltar pasta e página desta carta ao cálculo automático padrão"
+                  >
+                    <RotateCcw size={13} /> Redefinir para padrão
+                  </button>
+                </div>
 
-            <div className="grid-2">
-              <label className="field">
-                Nº da Pasta
-                <input
-                  id="input-custom-binder"
-                  type="number"
-                  min={1}
-                  max={999}
-                  inputMode="numeric"
-                  placeholder={`Padrão: ${defaultSlotPos.binderNumber}`}
-                  value={customBinderInput}
-                  onChange={(e) => setCustomBinderInput(e.target.value.replace(/[^\d]/g, ""))}
-                />
-              </label>
+                <div className="grid-2">
+                  <label className="field">
+                    Nº da Pasta
+                    <input
+                      id="input-custom-binder"
+                      type="number"
+                      min={1}
+                      max={999}
+                      inputMode="numeric"
+                      placeholder={`Padrão: ${defaultSlotPos.binderNumber}`}
+                      value={customBinderInput}
+                      onChange={(e) => setCustomBinderInput(e.target.value.replace(/[^\d]/g, ""))}
+                    />
+                  </label>
 
-              <label className="field">
-                Nº da Página
-                <input
-                  id="input-custom-page"
-                  type="number"
-                  min={1}
-                  max={9999}
-                  inputMode="numeric"
-                  placeholder={`Padrão: ${defaultSlotPos.pageInBinder}`}
-                  value={customPageInput}
-                  onChange={(e) => setCustomPageInput(e.target.value.replace(/[^\d]/g, ""))}
-                />
-              </label>
-            </div>
+                  <label className="field">
+                    Nº da Página
+                    <input
+                      id="input-custom-page"
+                      type="number"
+                      min={1}
+                      max={9999}
+                      inputMode="numeric"
+                      placeholder={`Padrão: ${defaultSlotPos.pageInBinder}`}
+                      value={customPageInput}
+                      onChange={(e) => setCustomPageInput(e.target.value.replace(/[^\d]/g, ""))}
+                    />
+                  </label>
+                </div>
 
-            {hasUnsavedLocationChange && (
-              <div className="location-override-actions">
-                <button
-                  type="button"
-                  id="btn-save-card-location"
-                  className="btn btn-sm"
-                  onClick={() => onSaveCustomPosition(pokemon.id, normalizedDraftPos)}
-                >
-                  <Check size={13} /> Salvar posição
-                </button>
+                {hasUnsavedLocationChange && (
+                  <div className="location-override-actions">
+                    <button
+                      type="button"
+                      id="btn-save-card-location"
+                      className="btn btn-sm"
+                      onClick={() => onSaveCustomPosition(pokemon.id, normalizedDraftPos)}
+                    >
+                      <Check size={13} /> Salvar posição
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
