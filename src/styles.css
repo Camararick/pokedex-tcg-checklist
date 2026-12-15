@@ -1401,11 +1401,76 @@ button {
   color: var(--text-soft);
 }
 
+.poke-slot-pill.custom {
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+  color: var(--primary);
+  font-weight: 700;
+}
+
 .slot-hint-inline {
   margin-top: 0.35rem;
   font-size: 0.74rem;
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.slot-hint-inline.custom {
+  color: var(--primary);
+}
+
+.location-override-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  padding: 0.72rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.location-override-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.location-override-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+
+.location-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.location-badge.custom {
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+  color: var(--primary);
+}
+
+.location-override-default {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.location-override-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .card-tag {
@@ -1910,6 +1975,26 @@ button {
   align-items: center;
   justify-content: center;
   padding: 0.15rem 0;
+}
+
+.pocket-custom-loc {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 3;
+  font-size: 0.58rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  padding: 0.08rem 0.3rem;
+  border-radius: 5px;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
+  max-width: calc(100% - 8px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pocket-art-img {

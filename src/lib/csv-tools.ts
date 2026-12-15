@@ -1,4 +1,5 @@
 import { GENERATION_MAP, POKEDEX, POKEMON_TYPES } from "@/data/pokedex";
+import type { CustomBinderPosition } from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 
 function csvEscape(value: string): string {
@@ -8,7 +9,10 @@ function csvEscape(value: string): string {
   return value;
 }
 
-export function exportBinderToCsv(collected: Record<string, CardDetails>): string {
+export function exportBinderToCsv(
+  collected: Record<string, CardDetails>,
+  customPositions?: Record<string, CustomBinderPosition>,
+): string {
   const header = [
     "Numero",
     "Nome_ptBR",
@@ -27,11 +31,14 @@ export function exportBinderToCsv(collected: Record<string, CardDetails>): strin
     "Carta_TCG_ID",
     "Carta_TCG_Imagem",
     "Observacoes",
+    "Pasta_Personalizada",
+    "Pagina_Personalizada",
   ];
   const lines = [header.join(",")];
 
   for (const p of POKEDEX) {
     const details = collected[String(p.id)];
+    const customPos = customPositions?.[String(p.id)];
     const has = Boolean(details);
     const genInfo = GENERATION_MAP[p.gen];
     const tipos = p.types.map((t) => POKEMON_TYPES[t].label).join(" / ");
@@ -54,6 +61,8 @@ export function exportBinderToCsv(collected: Record<string, CardDetails>): strin
         details?.cardId ?? "",
         details?.cardImage ?? "",
         details?.notes ?? "",
+        customPos?.binderNumber ? String(customPos.binderNumber) : "",
+        customPos?.pageNumber ? String(customPos.pageNumber) : "",
       ]
         .map(csvEscape)
         .join(","),

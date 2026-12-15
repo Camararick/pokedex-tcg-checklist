@@ -8,7 +8,11 @@ import {
   getPokemonSpriteFallbackUrl,
   type PokemonEntry,
 } from "@/data/pokedex";
-import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
+import {
+  getPokemonBinderSlot,
+  type BinderLayoutSettings,
+  type CustomBinderPosition,
+} from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 import { LANGUAGE_LABELS } from "@/lib/tcg-options";
 import {
@@ -23,6 +27,7 @@ interface PokemonCardProps {
   viewMode: "cards" | "grid";
   displayArt: "pokedex" | "tcg";
   binderLayout: BinderLayoutSettings;
+  customPosition?: CustomBinderPosition;
   onToggle: (id: number) => void;
   onEditDetails: (pokemon: PokemonEntry) => void;
 }
@@ -33,6 +38,7 @@ export const PokemonCard = memo(function PokemonCard({
   viewMode,
   displayArt,
   binderLayout,
+  customPosition,
   onToggle,
   onEditDetails,
 }: PokemonCardProps) {
@@ -59,8 +65,12 @@ export const PokemonCard = memo(function PokemonCard({
 
   const region = GENERATION_MAP[pokemon.gen]?.region ?? `Gen ${pokemon.gen}`;
   const slotPos = binderLayout.showSlotBadge
-    ? getPokemonBinderSlot(pokemon.id, binderLayout)
+    ? getPokemonBinderSlot(pokemon.id, binderLayout, customPosition)
     : null;
+  const defaultSlotPos =
+    binderLayout.showSlotBadge && slotPos?.isCustom
+      ? getPokemonBinderSlot(pokemon.id, binderLayout)
+      : null;
 
   let imgSrc = getPokemonArtworkUrl(pokemon.id);
   if (useTcgCard && details?.cardImage) {
@@ -105,7 +115,14 @@ export const PokemonCard = memo(function PokemonCard({
           <span className="poke-num">{formatDexNumber(pokemon.id)}</span>
           <span className="poke-region">{region}</span>
           {slotPos && (
-            <span className="poke-slot-pill" title={slotPos.fullLabel}>
+            <span
+              className={`poke-slot-pill ${slotPos.isCustom ? "custom" : ""}`}
+              title={
+                defaultSlotPos
+                  ? `${slotPos.fullLabel} · Padrão: ${defaultSlotPos.shortLabel}`
+                  : slotPos.fullLabel
+              }
+            >
               {slotPos.shortLabel}
             </span>
           )}

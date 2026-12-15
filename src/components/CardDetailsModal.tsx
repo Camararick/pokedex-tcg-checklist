@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeftRight,
+  BookMarked,
   Check,
   ChevronRight,
   ExternalLink,
   GitBranch,
   Image as ImageIcon,
   RefreshCw,
+  RotateCcw,
   Search,
   Star,
   Trash2,
@@ -27,7 +29,12 @@ import {
   getPokemonSpriteFallbackUrl,
   type PokemonEntry,
 } from "@/data/pokedex";
-import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
+import {
+  getPokemonBinderSlot,
+  normalizeCustomBinderPosition,
+  type BinderLayoutSettings,
+  type CustomBinderPosition,
+} from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 import { CARD_LANGUAGES, CARD_RARITIES } from "@/lib/tcg-options";
 import {
@@ -107,13 +114,23 @@ function CardImageWithFallback({
   );
 }
 
+function parsePositiveIntInput(raw: string, max: number): number | undefined {
+  const digits = raw.replace(/[^\d]/g, "");
+  if (!digits) return undefined;
+  const parsed = parseInt(digits, 10);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > max) return undefined;
+  return parsed;
+}
+
 interface CardDetailsModalProps {
   pokemon: PokemonEntry | null;
   details?: CardDetails;
   collected: Record<string, CardDetails>;
+  customPositions?: Record<string, CustomBinderPosition>;
   binderLayout: BinderLayoutSettings;
   onClose: () => void;
   onSave: (pokemonId: number, details: CardDetails, markCollected: boolean) => void;
+  onSaveCustomPosition: (pokemonId: number, position: CustomBinderPosition | null) => void;
   onSelectPokemon: (pokemon: PokemonEntry) => void;
   onFilterFamily: (pokemon: PokemonEntry) => void;
 }
@@ -124,9 +141,11 @@ export function CardDetailsModal({
   pokemon,
   details,
   collected,
+  customPositions,
   binderLayout,
   onClose,
   onSave,
+  onSaveCustomPosition,
   onSelectPokemon,
   onFilterFamily,
 }: CardDetailsModalProps) {
@@ -138,6 +157,8 @@ export function CardDetailsModal({
   const [forTrade, setForTrade] = useState(false);
   const [setName, setSetName] = useState("");
   const [notes, setNotes] = useState("");
+  const [customBinderInput, setCustomBinderInput] = useState("");
+  const [customPageInput, setCustomPageInput] = useState("");
 
   // Carta real TCGdex
   const [cardId, setCardId] = useState<string | undefined>(undefined);
@@ -161,6 +182,7 @@ export function CardDetailsModal({
 
   useEffect(() => {
     if (!pokemon) return;
+    const savedPos = customPositions?.[String(pokemon.id)];
     pickerReqIdRef.current++;
     resolvedUrlsRef.current = {};
     setLanguage(details?.language ?? "");
@@ -171,6 +193,8 @@ export function CardDetailsModal({
     setForTrade(Boolean(details?.forTrade));
     setSetName(details?.setName ?? "");
     setNotes(details?.notes ?? "");
+    setCustomBinderInput(savedPos?.binderNumber ? String(savedPos.binderNumber) : "");
+    setCustomPageInput(savedPos?.pageNumber ? String(savedPos.pageNumber) : "");
     setCardId(details?.cardId);
     setCardName(details?.cardName);
     setCardImage(details?.cardImage);
@@ -334,7 +358,31 @@ export function CardDetailsModal({
 
   const isCollected = Boolean(details);
   const region = GENERATION_MAP[pokemon.gen]?.region ?? "";
-  const slotPos = getPokemonBinderSlot(pokemon.id, binderLayout);
+  const defaultSlotPos = getPokemonBinderSlot(pokemon.id, binderLayout);
+  const savedCustomPos = customPositions?.[String(pokemon.id)];
+  const draftRawPos: CustomBinderPosition = {
+    binderNumber: parsePositiveIntInput(customBinderInput, 999),
+    pageNumber: parsePositiveIntInput(customPageInput, 9999),
+  };
+  const normalizedDraftPos = normalizeCustomBinderPosition(
+    draftRawPos,
+    defaultSlotPos,
+    binderLayout,
+  );
+  const effectiveSlotPos = getPokemonBinderSlot(
+    pokemon.id,
+    binderLayout,
+    normalizedDraftPos ?? undefined,
+  );
+  const hasSavedOrDraftCustom = Boolean(
+    savedCustomPos || customBinderInput.trim() || customPageInput.trim(),
+  );
+  const hasUnsavedLocationChange =
+    (normalizedDraftPos?.binderNumber ?? undefined) !==
+      (savedCustomPos?.binderNumber ?? undefined) ||
+    (normalizedDraftPos?.pageNumber ?? undefined) !==
+      (savedCustomPos?.pageNumber ?? undefined);
+
   const showEvolutionLine = hasEvolutionLine(pokemon.id);
   const evoStages = showEvolutionLine ? getEvolutionStages(pokemon.id) : [];
   const evoFamilyIds = showEvolutionLine ? getEvolutionFamilyIds(pokemon.id) : [];
@@ -363,9 +411,24 @@ export function CardDetailsModal({
     };
   }
 
+  function handleResetLocation() {
+    setCustomBinderInput("");
+    setCustomPageInput("");
+    if (pokemon) {
+      onSaveCustomPosition(pokemon.id, null);
+    }
+  }
+
+  function commitCustomPositionIfChanged() {
+    if (pokemon && hasUnsavedLocationChange) {
+      onSaveCustomPosition(pokemon.id, normalizedDraftPos);
+    }
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!pokemon) return;
+    commitCustomPositionIfChanged();
     onSave(pokemon.id, buildCardDetailsPayload(), true);
     onClose();
   }
@@ -412,7 +475,9 @@ export function CardDetailsModal({
                   </span>
                 ))}
               </div>
-              <div className="slot-hint-inline">{slotPos.fullLabel}</div>
+              <div className={`slot-hint-inline ${effectiveSlotPos.isCustom ? "custom" : ""}`}>
+                {effectiveSlotPos.fullLabel}
+              </div>
             </div>
           </div>
 
@@ -446,7 +511,10 @@ export function CardDetailsModal({
               type="button"
               id="btn-modal-toggle-collected"
               className="btn btn-collected btn-sm"
-              onClick={() => onSave(pokemon.id, buildCardDetailsPayload(), true)}
+              onClick={() => {
+                commitCustomPositionIfChanged();
+                onSave(pokemon.id, buildCardDetailsPayload(), true);
+              }}
             >
               <Check size={14} strokeWidth={3} /> Adicionar à coleção
             </button>
@@ -484,7 +552,11 @@ export function CardDetailsModal({
                       if (!entry) return null;
                       const isEntryCollected = Boolean(collected[String(id)]);
                       const isCurrent = id === pokemon.id;
-                      const slotShort = getPokemonBinderSlot(id, binderLayout).shortLabel;
+                      const slotShort = getPokemonBinderSlot(
+                        id,
+                        binderLayout,
+                        customPositions?.[String(id)],
+                      ).shortLabel;
                       return (
                         <button
                           key={id}
@@ -902,6 +974,75 @@ export function CardDetailsModal({
               <ArrowLeftRight size={14} color="#2563eb" />
               Repetida para troca
             </label>
+          </div>
+
+          <div className="location-override-box">
+            <div className="location-override-head">
+              <div className="location-override-title">
+                <BookMarked size={14} color="var(--primary)" />
+                <span>Posição na pasta física</span>
+                <span className={`location-badge ${effectiveSlotPos.isCustom ? "custom" : ""}`}>
+                  {effectiveSlotPos.isCustom ? "Personalizado" : "Padrão"}
+                </span>
+              </div>
+              <button
+                type="button"
+                id="btn-reset-card-location"
+                className="btn btn-ghost btn-sm"
+                disabled={!hasSavedOrDraftCustom}
+                onClick={handleResetLocation}
+                title="Voltar pasta e página desta carta ao cálculo automático padrão"
+              >
+                <RotateCcw size={13} /> Redefinir para padrão
+              </button>
+            </div>
+
+            <p className="location-override-default">
+              Padrão automático: {defaultSlotPos.fullLabel}
+            </p>
+
+            <div className="grid-2">
+              <label className="field">
+                Nº da Pasta
+                <input
+                  id="input-custom-binder"
+                  type="number"
+                  min={1}
+                  max={999}
+                  inputMode="numeric"
+                  placeholder={`Padrão: ${defaultSlotPos.binderNumber}`}
+                  value={customBinderInput}
+                  onChange={(e) => setCustomBinderInput(e.target.value.replace(/[^\d]/g, ""))}
+                />
+              </label>
+
+              <label className="field">
+                Nº da Página
+                <input
+                  id="input-custom-page"
+                  type="number"
+                  min={1}
+                  max={9999}
+                  inputMode="numeric"
+                  placeholder={`Padrão: ${defaultSlotPos.pageInBinder}`}
+                  value={customPageInput}
+                  onChange={(e) => setCustomPageInput(e.target.value.replace(/[^\d]/g, ""))}
+                />
+              </label>
+            </div>
+
+            {hasUnsavedLocationChange && (
+              <div className="location-override-actions">
+                <button
+                  type="button"
+                  id="btn-save-card-location"
+                  className="btn btn-sm"
+                  onClick={() => onSaveCustomPosition(pokemon.id, normalizedDraftPos)}
+                >
+                  <Check size={13} /> Salvar posição
+                </button>
+              </div>
+            )}
           </div>
 
           <label className="field">

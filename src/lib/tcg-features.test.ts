@@ -7,7 +7,11 @@ import {
   hasEvolutionLine,
 } from "@/data/evolutions";
 import { POKEDEX_BY_ID } from "@/data/pokedex";
-import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
+import {
+  getPokemonBinderSlot,
+  normalizeCustomBinderPosition,
+  type BinderLayoutSettings,
+} from "@/lib/binder-layout";
 import { getPokemonTcgEnergies } from "@/lib/tcg-energy";
 import {
   buildCardImageCandidates,
@@ -35,6 +39,7 @@ describe("binder-layout (Pasta física 3x3 e 4x3)", () => {
       slotInPage: 1,
       row: 1,
       col: 1,
+      isCustom: false,
     });
 
     // #0025 Pikachu: 24 / 9 = 2 -> Pág 3, slot 7 (L3 C1)
@@ -45,6 +50,7 @@ describe("binder-layout (Pasta física 3x3 e 4x3)", () => {
       slotInPage: 7,
       row: 3,
       col: 1,
+      isCustom: false,
     });
 
     // #0361 Snorunt: primeira carta da Pasta 2 (após 360 bolsos)
@@ -55,6 +61,7 @@ describe("binder-layout (Pasta física 3x3 e 4x3)", () => {
       slotInPage: 1,
       row: 1,
       col: 1,
+      isCustom: false,
     });
   });
 
@@ -72,8 +79,85 @@ describe("binder-layout (Pasta física 3x3 e 4x3)", () => {
       slotInPage: 1,
       row: 1,
       col: 1,
+      isCustom: false,
       shortLabel: "Pág 2 · #1",
     });
+  });
+
+  it("permite sobrescrever Pasta e Página por carta e normaliza retorno ao padrão", () => {
+    const cfg: BinderLayoutSettings = {
+      preset: "3x3",
+      pagesPerBinder: 40,
+      spreadMode: false,
+      showSlotBadge: true,
+    };
+    const continuousCfg: BinderLayoutSettings = {
+      preset: "4x3",
+      pagesPerBinder: 0,
+      spreadMode: false,
+      showSlotBadge: true,
+    };
+
+    // Override de Pasta + Página
+    expect(
+      getPokemonBinderSlot(1, cfg, { binderNumber: 3, pageNumber: 12 }),
+    ).toMatchObject({
+      binderNumber: 3,
+      pageInBinder: 12,
+      globalPage: 92,
+      isCustom: true,
+      shortLabel: "P3 · Pág 12",
+      fullLabel: "Pasta 3 · Pág. 12 (personalizado)",
+    });
+
+    // Override apenas da Pasta (mantém página padrão 3 de Pikachu #0025)
+    expect(getPokemonBinderSlot(25, cfg, { binderNumber: 4 })).toMatchObject({
+      binderNumber: 4,
+      pageInBinder: 3,
+      isCustom: true,
+      shortLabel: "P4 · Pág 3",
+    });
+
+    // Override apenas da Página (mantém pasta padrão 2 de Snorunt #0361)
+    expect(getPokemonBinderSlot(361, cfg, { pageNumber: 15 })).toMatchObject({
+      binderNumber: 2,
+      pageInBinder: 15,
+      isCustom: true,
+      shortLabel: "P2 · Pág 15",
+    });
+
+    // Igual ao padrão -> não fica personalizado
+    expect(
+      getPokemonBinderSlot(1, cfg, { binderNumber: 1, pageNumber: 1 }),
+    ).toMatchObject({
+      isCustom: false,
+      shortLabel: "P1 · Pág 1 · #1",
+    });
+
+    // Modo contínuo com página customizada (sem pasta explícita)
+    expect(
+      getPokemonBinderSlot(13, continuousCfg, { pageNumber: 9 }),
+    ).toMatchObject({
+      pageInBinder: 9,
+      isCustom: true,
+      shortLabel: "Pág 9",
+      fullLabel: "Pág. 9 (personalizado)",
+    });
+
+    // Normalização: inválidos, iguais ao padrão vs personalizados
+    const defaultBulba = getPokemonBinderSlot(1, cfg);
+    expect(
+      normalizeCustomBinderPosition({ binderNumber: 0, pageNumber: -2 }, defaultBulba, cfg),
+    ).toBeNull();
+    expect(
+      normalizeCustomBinderPosition({ binderNumber: 1, pageNumber: 1 }, defaultBulba, cfg),
+    ).toBeNull();
+    expect(
+      normalizeCustomBinderPosition({ binderNumber: 1, pageNumber: 8 }, defaultBulba, cfg),
+    ).toEqual({ pageNumber: 8 });
+    expect(
+      normalizeCustomBinderPosition({ binderNumber: 3, pageNumber: 12 }, defaultBulba, cfg),
+    ).toEqual({ binderNumber: 3, pageNumber: 12 });
   });
 });
 

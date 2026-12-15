@@ -33,6 +33,7 @@ import {
   temDadosLocais,
   validarPushManual,
 } from "@/lib/sync-guard";
+import type { CustomBinderPosition } from "@/lib/binder-layout";
 
 export interface CardDetails {
   language?: string;
@@ -54,6 +55,7 @@ export interface BinderData {
   id: string;
   name: string;
   collected: Record<string, CardDetails>;
+  customPositions?: Record<string, CustomBinderPosition>;
 }
 
 export interface PokedexStoreData {
@@ -110,6 +112,40 @@ function normalizarCardDetails(raw: unknown): CardDetails {
   return out;
 }
 
+function normalizarCustomPositions(
+  raw: unknown,
+): Record<string, CustomBinderPosition> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, CustomBinderPosition> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    const num = Number(key);
+    if (!Number.isInteger(num) || num < 1 || num > 1025) continue;
+    if (!val || typeof val !== "object") continue;
+    const obj = val as Record<string, unknown>;
+    const entry: CustomBinderPosition = {};
+    if (
+      typeof obj.binderNumber === "number" &&
+      Number.isInteger(obj.binderNumber) &&
+      obj.binderNumber >= 1 &&
+      obj.binderNumber <= 999
+    ) {
+      entry.binderNumber = obj.binderNumber;
+    }
+    if (
+      typeof obj.pageNumber === "number" &&
+      Number.isInteger(obj.pageNumber) &&
+      obj.pageNumber >= 1 &&
+      obj.pageNumber <= 9999
+    ) {
+      entry.pageNumber = obj.pageNumber;
+    }
+    if (entry.binderNumber !== undefined || entry.pageNumber !== undefined) {
+      out[String(num)] = entry;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function normalizarDados(raw: unknown): PokedexStoreData {
   const base = estadoInicial();
   if (!raw || typeof raw !== "object") return base;
@@ -135,7 +171,15 @@ export function normalizarDados(raw: unknown): PokedexStoreData {
         }
       }
     }
-    binders.push({ id, name, collected });
+    const customPositions = normalizarCustomPositions(
+      (item as Partial<BinderData>).customPositions,
+    );
+    binders.push({
+      id,
+      name,
+      collected,
+      ...(customPositions ? { customPositions } : {}),
+    });
   }
 
   if (binders.length === 0) {
@@ -188,6 +232,8 @@ interface PokedexStoreContextValue {
   // Operações de cartas
   togglePokemon: (pokemonId: number) => void;
   saveCardDetails: (pokemonId: number, details: CardDetails, markCollected?: boolean) => void;
+  saveCustomPosition: (pokemonId: number, position: CustomBinderPosition | null) => void;
+  resetAllCustomPositions: () => void;
   setManyPokemon: (pokemonIds: number[], collected: boolean) => void;
   clearActiveBinder: () => void;
   // Fichários (Binders)
@@ -615,6 +661,49 @@ export function PokedexStoreProvider({ children }: { children: ReactNode }) {
     }));
   }, [criarBackupLocal, activeBinder.name, mutateData]);
 
+  const saveCustomPosition = useCallback(
+    (pokemonId: number, position: CustomBinderPosition | null) => {
+      const key = String(pokemonId);
+      mutateData((prev) => ({
+        ...prev,
+        binders: prev.binders.map((b) => {
+          if (b.id !== prev.activeBinderId) return b;
+          const nextPositions: Record<string, CustomBinderPosition> = {
+            ...(b.customPositions ?? {}),
+          };
+          const normalized = normalizarCustomPositions(
+            position ? { [key]: position } : undefined,
+          )?.[key];
+          if (normalized) {
+            nextPositions[key] = normalized;
+          } else {
+            delete nextPositions[key];
+          }
+          if (Object.keys(nextPositions).length === 0) {
+            const { customPositions: _removed, ...rest } = b;
+            void _removed;
+            return rest;
+          }
+          return { ...b, customPositions: nextPositions };
+        }),
+      }));
+    },
+    [mutateData],
+  );
+
+  const resetAllCustomPositions = useCallback(() => {
+    criarBackupLocal(dataRef.current, `Antes de redefinir posições de "${activeBinder.name}"`);
+    mutateData((prev) => ({
+      ...prev,
+      binders: prev.binders.map((b) => {
+        if (b.id !== prev.activeBinderId) return b;
+        const { customPositions: _removed, ...rest } = b;
+        void _removed;
+        return rest;
+      }),
+    }));
+  }, [criarBackupLocal, activeBinder.name, mutateData]);
+
   const setActiveBinder = useCallback((binderId: string) => {
     setDataState((prev) => {
       if (!prev.binders.some((b) => b.id === binderId)) return prev;
@@ -864,6 +953,8 @@ export function PokedexStoreProvider({ children }: { children: ReactNode }) {
       activeBinder,
       togglePokemon,
       saveCardDetails,
+      saveCustomPosition,
+      resetAllCustomPositions,
       setManyPokemon,
       clearActiveBinder,
       setActiveBinder,
@@ -891,6 +982,8 @@ export function PokedexStoreProvider({ children }: { children: ReactNode }) {
       activeBinder,
       togglePokemon,
       saveCardDetails,
+      saveCustomPosition,
+      resetAllCustomPositions,
       setManyPokemon,
       clearActiveBinder,
       setActiveBinder,

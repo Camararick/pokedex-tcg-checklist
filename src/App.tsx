@@ -17,6 +17,7 @@ import {
   Moon,
   Printer,
   RefreshCw,
+  RotateCcw,
   Search,
   Share2,
   Square,
@@ -92,6 +93,8 @@ export function App() {
     activeBinder,
     togglePokemon,
     saveCardDetails,
+    saveCustomPosition,
+    resetAllCustomPositions,
     setManyPokemon,
     clearActiveBinder,
     setActiveBinder,
@@ -515,8 +518,10 @@ export function App() {
     );
   }
 
+  const customPositionsCount = Object.keys(activeBinder.customPositions ?? {}).length;
+
   function handleExportCsv() {
-    const csv = exportBinderToCsv(activeBinder.collected);
+    const csv = exportBinderToCsv(activeBinder.collected, activeBinder.customPositions);
     const slug = activeBinder.name
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -1236,6 +1241,25 @@ export function App() {
                 />
                 Mostrar nº da pasta/página nos cartões
               </label>
+              {customPositionsCount > 0 && (
+                <button
+                  type="button"
+                  id="btn-reset-all-locations"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `Redefinir ${customPositionsCount} posição(ões) personalizada(s) do fichário "${activeBinder.name}" para o padrão automático? Um snapshot local será salvo antes.`,
+                      )
+                    ) {
+                      resetAllCustomPositions();
+                      showToast("Posições redefinidas para o padrão!");
+                    }
+                  }}
+                >
+                  <RotateCcw size={14} /> Redefinir pastas/páginas ({customPositionsCount})
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-danger btn-sm"
@@ -1261,6 +1285,7 @@ export function App() {
         {viewMode === "binder" ? (
           <BinderPageView
             collected={activeBinder.collected}
+            customPositions={activeBinder.customPositions}
             settings={binderLayout}
             displayArt={displayArt}
             genFilter={genFilter}
@@ -1343,6 +1368,7 @@ export function App() {
                       viewMode={viewMode}
                       displayArt={displayArt}
                       binderLayout={binderLayout}
+                      customPosition={activeBinder.customPositions?.[String(pokemon.id)]}
                       onToggle={togglePokemon}
                       onEditDetails={setEditingPokemon}
                     />
@@ -1393,9 +1419,11 @@ export function App() {
         pokemon={editingPokemon}
         details={editingPokemon ? activeBinder.collected[String(editingPokemon.id)] : undefined}
         collected={activeBinder.collected}
+        customPositions={activeBinder.customPositions}
         binderLayout={binderLayout}
         onClose={() => setEditingPokemon(null)}
         onSave={saveCardDetails}
+        onSaveCustomPosition={saveCustomPosition}
         onSelectPokemon={setEditingPokemon}
         onFilterFamily={handleFilterFamily}
       />

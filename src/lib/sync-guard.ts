@@ -2,6 +2,7 @@ export interface BinderSyncLike {
   id: string;
   name: string;
   collected: Record<string, unknown>;
+  customPositions?: Record<string, unknown>;
 }
 
 export interface SyncDataLike {
@@ -25,6 +26,17 @@ export function contarCartasTotais(data: SyncDataLike): number {
 
 export function temDadosLocais(data: SyncDataLike): boolean {
   if (contarCartasTotais(data) > 0) return true;
+  if (
+    data.binders.some(
+      (b) =>
+        b &&
+        b.customPositions &&
+        typeof b.customPositions === "object" &&
+        Object.keys(b.customPositions).length > 0,
+    )
+  ) {
+    return true;
+  }
   if (data.binders.length !== 1) return true;
   const unico = data.binders[0];
   if (!unico || unico.id !== DEFAULT_BINDER_ID || unico.name !== DEFAULT_BINDER_NAME) {

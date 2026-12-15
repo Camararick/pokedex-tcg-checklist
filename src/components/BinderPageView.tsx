@@ -21,6 +21,7 @@ import {
   getPokemonBinderSlot,
   getSlotsPerPage,
   type BinderLayoutSettings,
+  type CustomBinderPosition,
 } from "@/lib/binder-layout";
 import type { CardDetails } from "@/lib/local-store";
 import {
@@ -31,6 +32,7 @@ import {
 
 interface BinderPageViewProps {
   collected: Record<string, CardDetails>;
+  customPositions?: Record<string, CustomBinderPosition>;
   settings: BinderLayoutSettings;
   displayArt: "pokedex" | "tcg";
   genFilter: number;
@@ -54,6 +56,8 @@ const GEN_START_IDS: Record<number, number> = {
 function BinderPocket({
   pokemon,
   details,
+  customPosition,
+  settings,
   slotNumber,
   displayArt,
   onToggle,
@@ -61,6 +65,8 @@ function BinderPocket({
 }: {
   pokemon: PokemonEntry | null;
   details?: CardDetails;
+  customPosition?: CustomBinderPosition;
+  settings: BinderLayoutSettings;
   slotNumber: number;
   displayArt: "pokedex" | "tcg";
   onToggle: (id: number) => void;
@@ -83,6 +89,9 @@ function BinderPocket({
 
   const isCollected = Boolean(details);
   const useTcgCard = displayArt === "tcg" && Boolean(details?.cardImage);
+  const customSlot = customPosition
+    ? getPokemonBinderSlot(pokemon.id, settings, customPosition)
+    : null;
 
   let imgSrc = getPokemonArtworkUrl(pokemon.id);
   if (useTcgCard && details?.cardImage) {
@@ -132,6 +141,11 @@ function BinderPocket({
       </div>
 
       <div className="pocket-art-wrap">
+        {customSlot?.isCustom && (
+          <span className="pocket-custom-loc" title={customSlot.fullLabel}>
+            {customSlot.shortLabel}
+          </span>
+        )}
         <img
           src={imgSrc}
           alt={pokemon.name}
@@ -189,6 +203,7 @@ function BinderPocket({
 
 export function BinderPageView({
   collected,
+  customPositions,
   settings,
   displayArt,
   genFilter,
@@ -292,6 +307,8 @@ export function BinderPageView({
               key={poke ? poke.id : `empty-${pageNum}-${idx}`}
               pokemon={poke}
               details={poke ? collected[String(poke.id)] : undefined}
+              customPosition={poke ? customPositions?.[String(poke.id)] : undefined}
+              settings={settings}
               slotNumber={idx + 1}
               displayArt={displayArt}
               onToggle={onToggle}
