@@ -14,6 +14,7 @@ import {
   buildTcgCardSummary,
   isPhysicalTcgCard,
   isTcgPocketCard,
+  matchesPokemonSpeciesName,
   matchesTcgCardQuery,
 } from "@/lib/tcgdex";
 import { buildWhatsAppListText } from "@/lib/whatsapp-list";
@@ -331,5 +332,92 @@ describe("tcgdex card matching & number formatting", () => {
     expect(thumbCandidatesWithSyntheticPrimary).toContain(
       "https://assets.tcgdex.net/en/sv/svp/205/low.webp",
     );
+  });
+
+  it("identifica espécies por nome com fronteira exata (incluindo variantes e sem falsos positivos)", () => {
+    expect(matchesPokemonSpeciesName("Mantine", { name: "Mantine" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Steelix", { name: "Steelix" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Mega Rayquaza ex", { name: "Rayquaza" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Rotom Calor ex", { name: "Rotom" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Heat Rotom ex", { name: "Rotom" })).toBe(true);
+    expect(
+      matchesPokemonSpeciesName("Presa Grande ex", {
+        name: "Presa Grande",
+        nameEn: "Great Tusk",
+      }),
+    ).toBe(true);
+    expect(
+      matchesPokemonSpeciesName("Great Tusk ex", {
+        name: "Presa Grande",
+        nameEn: "Great Tusk",
+      }),
+    ).toBe(true);
+    expect(matchesPokemonSpeciesName("M-Mewtwo EX", { name: "Mewtwo" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Mew-EX", { name: "Mew" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Jangmo-o", { name: "Jangmo-o" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Ho-Oh ex", { name: "Ho-Oh" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Mr. Mime", { name: "Mr. Mime" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Nidoran♀", { name: "Nidoran♀" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Nidoran♂", { name: "Nidoran♂" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Pikachu & Zekrom-GX", { name: "Pikachu" })).toBe(true);
+    expect(matchesPokemonSpeciesName("Pikachu & Zekrom-GX", { name: "Zekrom" })).toBe(true);
+
+    // Casos negativos (não pode confundir prefixos ou evoluções)
+    expect(matchesPokemonSpeciesName("Mewtwo", { name: "Mew" })).toBe(false);
+    expect(matchesPokemonSpeciesName("Mewtwo ex da Equipe Rocket", { name: "Mew" })).toBe(false);
+    expect(matchesPokemonSpeciesName("M-Mewtwo EX", { name: "Mew" })).toBe(false);
+    expect(matchesPokemonSpeciesName("Porygon2", { name: "Porygon" })).toBe(false);
+    expect(matchesPokemonSpeciesName("Porygon-Z", { name: "Porygon" })).toBe(false);
+    expect(matchesPokemonSpeciesName("Steelix", { name: "Onix" })).toBe(false);
+    expect(matchesPokemonSpeciesName("Mantyke", { name: "Mantine" })).toBe(false);
+    expect(matchesPokemonSpeciesName("Mime Jr.", { name: "Mr. Mime" })).toBe(false);
+  });
+
+  it("expõe sigla DLR (Reinado Delta me06) para Mantine 025/103 e Steelix 052/103", () => {
+    const mantineDlr = buildTcgCardSummary({
+      id: "me06-025",
+      localId: "025",
+      name: "Mantine",
+      nameEn: "Mantine",
+      image: "https://assets.tcgdex.net/pt/me/me06/025",
+      lang: "pt",
+      hasPtImage: true,
+      setMeta: {
+        namePt: "Reinado Delta",
+        nameEn: "Delta Reign",
+        abbreviation: "DLR",
+        officialCount: 103,
+        orderIndex: 220,
+      },
+    });
+
+    const steelixDlr = buildTcgCardSummary({
+      id: "me06-052",
+      localId: "052",
+      name: "Steelix",
+      nameEn: "Steelix",
+      image: "https://assets.tcgdex.net/pt/me/me06/052",
+      lang: "pt",
+      hasPtImage: true,
+      setMeta: {
+        namePt: "Reinado Delta",
+        nameEn: "Delta Reign",
+        abbreviation: "DLR",
+        officialCount: 103,
+        orderIndex: 220,
+      },
+    });
+
+    expect(mantineDlr.setCode).toBe("DLR");
+    expect(mantineDlr.displayNumber).toBe("025/103");
+    for (const q of ["DLR", "dlr 025", "dlr 025/103", "25/103", "reinado delta", "delta reign"]) {
+      expect(matchesTcgCardQuery(mantineDlr, q)).toBe(true);
+    }
+
+    expect(steelixDlr.setCode).toBe("DLR");
+    expect(steelixDlr.displayNumber).toBe("052/103");
+    for (const q of ["DLR", "dlr 52", "052/103", "reinado delta"]) {
+      expect(matchesTcgCardQuery(steelixDlr, q)).toBe(true);
+    }
   });
 });

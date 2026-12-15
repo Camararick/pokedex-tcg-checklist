@@ -14,6 +14,7 @@ export interface TcgDexCardSummary {
   isPromo: boolean;
   hasKnownScan: boolean;
   setId: string;
+  setCode?: string;
   setName: string;
   setNameEn?: string;
   serie?: string;
@@ -50,6 +51,7 @@ export interface RawTcgDexCard {
 export interface SetMeta {
   namePt?: string;
   nameEn?: string;
+  abbreviation?: string;
   officialCount?: number;
   serie?: string;
   orderIndex: number;
@@ -74,9 +76,65 @@ interface RawSetApiEntry {
 
 const searchCache = new Map<string, TcgCardSearchResult>();
 const detailCache = new Map<string, TcgDexCardDetail>();
+const missingDexIdCache = new Map<"pt" | "en", Promise<RawTcgDexCard[]>>();
+const dynamicSetAbbrCache = new Map<string, Promise<string | undefined>>();
 let setsCatalogPromise: Promise<Record<string, SetMeta>> | null = null;
 
 const STOP_WORDS = new Set(["do", "da", "de", "dos", "das", "the", "of"]);
+
+const OFFICIAL_SET_ABBREVIATIONS: Record<string, string> = {
+  // Mega Evolution & 30th
+  me01: "MEG",
+  me02: "PFL",
+  "me02.5": "ASC",
+  me03: "POR",
+  me04: "CRI",
+  me05: "PBL",
+  me06: "DLR",
+  mep: "MEP",
+  "30th": "30C",
+  "30th-c": "30C",
+  // Scarlet & Violet
+  sv01: "SVI",
+  sv02: "PAL",
+  sv03: "OBF",
+  "sv03.5": "MEW",
+  sv04: "PAR",
+  "sv04.5": "PAF",
+  sv05: "TEF",
+  sv06: "TWM",
+  "sv06.5": "SFA",
+  sv07: "SCR",
+  sv08: "SSP",
+  "sv08.5": "PRE",
+  sv09: "JTG",
+  sv10: "DRI",
+  "sv10.5b": "BLK",
+  "sv10.5w": "WHT",
+  svp: "SVP",
+  // Sword & Shield & Promos
+  swsh1: "SSH",
+  swsh2: "RCL",
+  swsh3: "DAA",
+  "swsh3.5": "CPA",
+  swsh4: "VIV",
+  "swsh4.5": "SHF",
+  swsh5: "BST",
+  swsh6: "CRE",
+  swsh7: "EVS",
+  swsh8: "FST",
+  swsh9: "BRS",
+  swsh10: "ASR",
+  "swsh10.5": "PGO",
+  swsh11: "LOR",
+  swsh12: "SIT",
+  "swsh12.5": "CRZ",
+  cel25: "CEL",
+  swshp: "SWSHP",
+  smp: "SMP",
+  xyp: "XYP",
+  bwp: "BWP",
+};
 
 const PROMO_SET_IDS = new Set([
   "svp",
@@ -109,6 +167,47 @@ export function normalizeCardSearch(str: string): string {
     .replace(/[’'`]/g, "")
     .toLowerCase()
     .trim();
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Confirma com fronteira de palavra se o nome de uma carta Pokémon pertence à espécie alvo,
+ * evitando falsos positivos (ex.: Mew vs Mewtwo, Onix vs Steelix, Porygon vs Porygon-Z).
+ */
+export function matchesPokemonSpeciesName(
+  cardName: string,
+  pokemon: Pick<PokemonEntry, "name" | "nameEn">,
+): boolean {
+  const cNorm = normalizeCardSearch(cardName);
+  const targets = [pokemon.name];
+  if (pokemon.nameEn && pokemon.nameEn !== pokemon.name) {
+    targets.push(pokemon.nameEn);
+  }
+
+  for (const rawTarget of targets) {
+    if (!rawTarget) continue;
+    if (rawTarget.includes("♀") || rawTarget.includes("♂")) {
+      if (cardName.toLowerCase().includes(rawTarget.toLowerCase())) {
+        return true;
+      }
+      continue;
+    }
+
+    const t = normalizeCardSearch(rawTarget);
+    if (!t) continue;
+    const escaped = escapeRegExp(t);
+    const pattern = new RegExp(
+      `(?:^|[\\s/]|(?:^|\\s)m-)${escaped}(?:$|[\\s/.,!?()\\[\\]]|-(?:ex|gx|v|vmax|vstar|vunion|v-astro|v-uniao|break|star|prism|lv|tag|delta|δ)\\b)`,
+    );
+    if (pattern.test(cNorm)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function extractSetId(cardId: string, localId: string): string {
@@ -323,6 +422,7 @@ async function loadSetsCatalog(): Promise<Record<string, SetMeta>> {
           inferSerieFromSetId(s.id);
         catalog[s.id] = {
           nameEn: s.name,
+          abbreviation: OFFICIAL_SET_ABBREVIATIONS[s.id],
           officialCount: s.cardCount?.official || s.cardCount?.total,
           serie,
           orderIndex: idx,
@@ -340,6 +440,9 @@ async function loadSetsCatalog(): Promise<Record<string, SetMeta>> {
         const existing = catalog[s.id];
         if (existing) {
           existing.namePt = s.name;
+          if (!existing.abbreviation && OFFICIAL_SET_ABBREVIATIONS[s.id]) {
+            existing.abbreviation = OFFICIAL_SET_ABBREVIATIONS[s.id];
+          }
           if (!existing.officialCount) {
             existing.officialCount = s.cardCount?.official || s.cardCount?.total;
           }
@@ -349,6 +452,7 @@ async function loadSetsCatalog(): Promise<Record<string, SetMeta>> {
         } else {
           catalog[s.id] = {
             namePt: s.name,
+            abbreviation: OFFICIAL_SET_ABBREVIATIONS[s.id],
             officialCount: s.cardCount?.official || s.cardCount?.total,
             serie: ptSerie,
             orderIndex: idx,
@@ -388,6 +492,7 @@ export function buildTcgCardSummary(params: {
     inferredSerie,
   } = params;
   const setId = extractSetId(id, localId);
+  const setCode = setMeta?.abbreviation ?? OFFICIAL_SET_ABBREVIATIONS[setId];
   const setName = setMeta?.namePt ?? setMeta?.nameEn ?? setId;
   const setNameEn = setMeta?.nameEn;
   const officialCount = setMeta?.officialCount;
@@ -430,6 +535,7 @@ export function buildTcgCardSummary(params: {
       nameEn ?? "",
       id,
       setId,
+      setCode ?? "",
       setName,
       setNameEn ?? "",
       isPromo ? "promo" : "",
@@ -449,6 +555,7 @@ export function buildTcgCardSummary(params: {
     isPromo,
     hasKnownScan,
     setId,
+    setCode,
     setName,
     setNameEn,
     serie,
@@ -495,23 +602,136 @@ function cleanQueryName(name: string): string {
   return name.replace(/[♀♂]/g, "").replace(/[’']/g, "'").trim();
 }
 
+interface FetchPokemonCardsResult {
+  cards: RawTcgDexCard[];
+  missingDexSetIds: string[];
+}
+
+async function loadCardsWithoutDexId(lang: "pt" | "en"): Promise<RawTcgDexCard[]> {
+  const existing = missingDexIdCache.get(lang);
+  if (existing) return existing;
+
+  const category = lang === "pt" ? "Pokémon" : "Pokemon";
+  const promise = (async (): Promise<RawTcgDexCard[]> => {
+    try {
+      const url = `https://api.tcgdex.net/v2/${lang}/cards?dexId=null:&category=${encodeURIComponent(category)}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        missingDexIdCache.delete(lang);
+        return [];
+      }
+      const raw = (await res.json()) as Array<{
+        id?: string;
+        localId?: string;
+        name?: string;
+        image?: string;
+      }>;
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((c): c is RawTcgDexCard => Boolean(c && c.id && c.name))
+        .map((c) => ({
+          id: c.id,
+          localId: c.localId ?? "",
+          name: c.name,
+          image: c.image,
+        }));
+    } catch {
+      missingDexIdCache.delete(lang);
+      return [];
+    }
+  })();
+
+  missingDexIdCache.set(lang, promise);
+  return promise;
+}
+
+async function fetchSetAbbreviation(setId: string): Promise<string | undefined> {
+  const cached = dynamicSetAbbrCache.get(setId);
+  if (cached) return cached;
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(
+        `https://api.tcgdex.net/v2/pt/sets/${encodeURIComponent(setId)}`,
+      );
+      if (!res.ok) return undefined;
+      const data = (await res.json()) as {
+        abbreviation?: { official?: string };
+      };
+      return data?.abbreviation?.official;
+    } catch {
+      return undefined;
+    }
+  })();
+
+  dynamicSetAbbrCache.set(setId, promise);
+  return promise;
+}
+
+async function ensureSetAbbreviations(
+  setIds: string[],
+  setsCatalog: Record<string, SetMeta>,
+): Promise<void> {
+  const pendingIds = Array.from(new Set(setIds)).filter(
+    (sid) => !setsCatalog[sid]?.abbreviation && !OFFICIAL_SET_ABBREVIATIONS[sid],
+  );
+  if (pendingIds.length === 0) return;
+
+  await Promise.all(
+    pendingIds.map(async (sid) => {
+      const abbr = await fetchSetAbbreviation(sid);
+      if (abbr) {
+        setsCatalog[sid] = {
+          ...(setsCatalog[sid] ?? { orderIndex: 9999 }),
+          abbreviation: abbr,
+        };
+      }
+    }),
+  );
+}
+
 async function fetchRawCardsByDexId(
   pokemon: PokemonEntry,
   lang: "pt" | "en",
-): Promise<RawTcgDexCard[]> {
+): Promise<FetchPokemonCardsResult> {
   const dexUrl = `https://api.tcgdex.net/v2/${lang}/cards?dexId=eq:${pokemon.id}`;
-  const res = await fetch(dexUrl);
+  const [res, nullCards] = await Promise.all([
+    fetch(dexUrl),
+    loadCardsWithoutDexId(lang),
+  ]);
   if (!res.ok) {
     throw new Error(`TCGdex retornou HTTP ${res.status}`);
   }
-  let raw = (await res.json()) as Array<{
+  const raw = (await res.json()) as Array<{
     id?: string;
     localId?: string;
     name?: string;
     image?: string;
   }>;
 
-  if (!Array.isArray(raw) || raw.length === 0) {
+  const byId = new Map<string, RawTcgDexCard>();
+  if (Array.isArray(raw)) {
+    for (const c of raw) {
+      if (c && c.id && c.name) {
+        byId.set(c.id, {
+          id: c.id,
+          localId: c.localId ?? "",
+          name: c.name,
+          image: c.image,
+        });
+      }
+    }
+  }
+
+  const missingDexSetIds: string[] = [];
+  for (const nc of nullCards) {
+    if (!byId.has(nc.id) && matchesPokemonSpeciesName(nc.name, pokemon)) {
+      byId.set(nc.id, nc);
+      missingDexSetIds.push(extractSetId(nc.id, nc.localId));
+    }
+  }
+
+  if (byId.size === 0) {
     const fallbackName = cleanQueryName(
       lang === "pt" ? pokemon.name : (pokemon.nameEn ?? pokemon.name),
     );
@@ -519,19 +739,26 @@ async function fetchRawCardsByDexId(
       `https://api.tcgdex.net/v2/${lang}/cards?name=${encodeURIComponent(fallbackName)}`,
     );
     if (nameRes.ok) {
-      raw = (await nameRes.json()) as typeof raw;
+      const fallbackRaw = (await nameRes.json()) as typeof raw;
+      if (Array.isArray(fallbackRaw)) {
+        for (const c of fallbackRaw) {
+          if (c && c.id && c.name && matchesPokemonSpeciesName(c.name, pokemon)) {
+            byId.set(c.id, {
+              id: c.id,
+              localId: c.localId ?? "",
+              name: c.name,
+              image: c.image,
+            });
+          }
+        }
+      }
     }
   }
 
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((c): c is RawTcgDexCard => Boolean(c && c.id && c.name))
-    .map((c) => ({
-      id: c.id,
-      localId: c.localId ?? "",
-      name: c.name,
-      image: c.image,
-    }));
+  return {
+    cards: Array.from(byId.values()),
+    missingDexSetIds,
+  };
 }
 
 function sortTcgCards(cards: TcgDexCardSummary[], setsCatalog: Record<string, SetMeta>) {
@@ -548,8 +775,8 @@ function sortTcgCards(cards: TcgDexCardSummary[], setsCatalog: Record<string, Se
 }
 
 /**
- * Busca todas as cartas físicas de um Pokémon na TCGdex (por dexId),
- * incluindo cartas promo sem scan indexado na TCGdex (com fallback oficial de CDN).
+ * Busca todas as cartas físicas de um Pokémon na TCGdex (por dexId + cartas sem dexId indexado),
+ * incluindo coleções recentes como Reinado Delta (me06/DLR) e promos sem scan indexado na API.
  */
 export async function searchTcgCardsForPokemon(
   pokemon: PokemonEntry,
@@ -575,8 +802,13 @@ export async function searchTcgCardsForPokemon(
       throw new Error("Não foi possível consultar a TCGdex.");
     }
 
-    const ptList = ptRes ?? [];
-    const enList = enRes ?? [];
+    await ensureSetAbbreviations(
+      [...(ptRes?.missingDexSetIds ?? []), ...(enRes?.missingDexSetIds ?? [])],
+      setsCatalog,
+    );
+
+    const ptList = ptRes?.cards ?? [];
+    const enList = enRes?.cards ?? [];
     const inferredSeries: Record<string, string> = {};
     for (const c of [...ptList, ...enList]) {
       const s = extractSerieFromAssetUrl(c.image);
@@ -661,11 +893,14 @@ export async function searchTcgCardsForPokemon(
 
     sortTcgCards(mergedCards, setsCatalog);
   } else {
-    const [rawList, setsCatalog] = await Promise.all([
+    const [fetchRes, setsCatalog] = await Promise.all([
       fetchRawCardsByDexId(pokemon, mode),
       setsPromise,
     ]);
 
+    await ensureSetAbbreviations(fetchRes.missingDexSetIds, setsCatalog);
+
+    const rawList = fetchRes.cards;
     const inferredSeries: Record<string, string> = {};
     for (const c of rawList) {
       const s = extractSerieFromAssetUrl(c.image);

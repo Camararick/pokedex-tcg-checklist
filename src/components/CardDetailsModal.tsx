@@ -255,11 +255,25 @@ export function CardDetailsModal({
     return Array.from(new Set(list.filter(Boolean)));
   }
 
+  function formatSelectedSetName(
+    rawSetName: string,
+    displayNumber: string,
+    setCode?: string,
+  ): string {
+    if (
+      setCode &&
+      !rawSetName.toLowerCase().includes(setCode.toLowerCase())
+    ) {
+      return `${rawSetName} (${setCode} · ${displayNumber})`;
+    }
+    return `${rawSetName} (${displayNumber})`;
+  }
+
   function handleZoomPickerCard(card: TcgDexCardSummary) {
     setZoomedCard({
       card,
       title: card.name,
-      subtitle: `${card.setName} (${card.displayNumber})${!card.hasPtImage ? " · Scan EN" : ""}`,
+      subtitle: `${formatSelectedSetName(card.setName, card.displayNumber, card.setCode)}${!card.hasPtImage ? " · Scan EN" : ""}`,
       candidates: getHighResCandidatesForCard(card),
     });
   }
@@ -296,7 +310,7 @@ export function CardDetailsModal({
     setCardName(card.name);
     setCardImage(chosenImage);
     setCardLang(card.lang);
-    setSetName(`${card.setName} (${card.displayNumber})`);
+    setSetName(formatSelectedSetName(card.setName, card.displayNumber, card.setCode));
     if (!language) {
       setLanguage(card.lang === "pt" ? "pt-BR" : "en");
     }
@@ -307,7 +321,7 @@ export function CardDetailsModal({
     const detail = await fetchTcgCardDetail(card.id, card.lang);
     if (detail) {
       if (detail.set?.name && (card.lang === "pt" || card.setName === card.setId)) {
-        setSetName(`${detail.set.name} (${card.displayNumber})`);
+        setSetName(formatSelectedSetName(detail.set.name, card.displayNumber, card.setCode));
       }
       const mapped = mapTcgDexRarity(detail.rarity);
       if (mapped) setRarity(mapped);
@@ -639,7 +653,7 @@ export function CardDetailsModal({
                 type="text"
                 className="search-input"
                 style={{ minHeight: 34, fontSize: "0.82rem" }}
-                placeholder="Filtrar por nº, nome ou coleção (ex.: 58/102, 005/025, SM108, Ash, 151)..."
+                placeholder="Filtrar por nº, sigla, nome ou coleção (ex.: DLR, 025/103, 58/102, SM108, promo)..."
                 value={pickerFilter}
                 onChange={(e) => setPickerFilter(e.target.value)}
               />
@@ -733,11 +747,17 @@ export function CardDetailsModal({
                           >
                             {card.name}
                           </span>
-                          <span className="tcg-picker-sub" title={card.setName}>
+                          <span
+                            className="tcg-picker-sub"
+                            title={`${card.setName}${card.setCode ? ` (${card.setCode})` : ""}`}
+                          >
                             {card.setName}
                           </span>
                           <div className="tcg-picker-meta-row">
-                            <span className="tcg-picker-num">{card.displayNumber}</span>
+                            <span className="tcg-picker-num">
+                              {card.setCode ? `${card.setCode} · ` : ""}
+                              {card.displayNumber}
+                            </span>
                             {!card.hasPtImage && pickerMode === "all" && (
                               <span className="tcg-picker-lang-badge">EN</span>
                             )}
