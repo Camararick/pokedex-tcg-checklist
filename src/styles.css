@@ -1411,6 +1411,31 @@ button {
   flex-shrink: 0;
 }
 
+.modal-section .search-wrap {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.selected-tcg-thumb-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: zoom-in;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.selected-tcg-thumb-btn:hover .selected-tcg-thumb {
+  transform: scale(1.04);
+}
+
+.selected-tcg-thumb {
+  cursor: zoom-in;
+  transition: transform 0.15s ease;
+}
+
 .tcg-picker-note {
   margin: 0;
   font-size: 0.72rem;
@@ -1426,7 +1451,37 @@ button {
   padding-right: 0.2rem;
 }
 
+.tcg-picker-card-wrap {
+  position: relative;
+  display: flex;
+}
+
+.tcg-zoom-btn {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.tcg-zoom-btn:hover,
+.tcg-zoom-btn:focus-visible {
+  background: var(--primary, #ef4444);
+  transform: scale(1.06);
+}
+
 .tcg-picker-item {
+  width: 100%;
   border: 1.5px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -1437,6 +1492,90 @@ button {
   gap: 0.2rem;
   text-align: center;
   transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.tcg-picker-no-img {
+  width: 100%;
+  aspect-ratio: 245 / 342;
+  border-radius: 4px;
+  background: var(--surface-alt, rgba(148, 163, 184, 0.12));
+  border: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  color: var(--text-soft);
+  font-size: 0.65rem;
+  line-height: 1.15;
+}
+
+.tcg-picker-no-img img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  opacity: 0.85;
+}
+
+.card-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(2, 6, 23, 0.84);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.card-lightbox-panel {
+  width: min(440px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 12px);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.card-lightbox-img {
+  width: min(320px, 78vw);
+  max-height: 62dvh;
+  object-fit: contain;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.card-lightbox-meta {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.card-lightbox-title {
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.card-lightbox-subtitle {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.card-lightbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
 }
 
 .tcg-picker-item:hover {

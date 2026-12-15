@@ -8,11 +8,15 @@ export interface TcgDexCardSummary {
   name: string;
   nameEn?: string;
   image?: string;
+  fallbackImages: string[];
   lang: "pt" | "en";
   hasPtImage: boolean;
+  isPromo: boolean;
+  hasKnownScan: boolean;
   setId: string;
   setName: string;
   setNameEn?: string;
+  serie?: string;
   officialCount?: number;
   displayNumber: string;
   searchText: string;
@@ -47,6 +51,7 @@ export interface SetMeta {
   namePt?: string;
   nameEn?: string;
   officialCount?: number;
+  serie?: string;
   orderIndex: number;
 }
 
@@ -59,6 +64,8 @@ export interface TcgCardSearchResult {
 interface RawSetApiEntry {
   id?: string;
   name?: string;
+  logo?: string;
+  symbol?: string;
   cardCount?: {
     total?: number;
     official?: number;
@@ -70,6 +77,30 @@ const detailCache = new Map<string, TcgDexCardDetail>();
 let setsCatalogPromise: Promise<Record<string, SetMeta>> | null = null;
 
 const STOP_WORDS = new Set(["do", "da", "de", "dos", "das", "the", "of"]);
+
+const PROMO_SET_IDS = new Set([
+  "svp",
+  "mep",
+  "swshp",
+  "smp",
+  "xyp",
+  "bwp",
+  "hgssp",
+  "dpp",
+  "basep",
+  "np",
+  "fut2020",
+  "miscp",
+]);
+
+const OFFICIAL_POKEMON_SET_CODES: Record<string, string> = {
+  svp: "SVP",
+  smp: "SMP",
+  swshp: "SWSHP",
+  xyp: "XYP",
+  bwp: "BWP",
+  "sm3.5": "SM35",
+};
 
 export function normalizeCardSearch(str: string): string {
   return str
@@ -96,12 +127,61 @@ export function formatCardDisplayNumber(localId: string, officialCount?: number)
   return cleanLocal;
 }
 
-export function isPhysicalTcgCard(card: { image?: string }): boolean {
-  return Boolean(card.image && !card.image.includes("/tcgp/"));
+export function inferSerieFromSetId(setId: string): string | undefined {
+  const s = setId.toLowerCase();
+  if (/^(a\d|b\d|p-a)/.test(s)) return "tcgp";
+  if (s === "svp" || s.startsWith("sv")) return "sv";
+  if (s === "mep" || s.startsWith("me")) return "me";
+  if (s === "swshp" || s.startsWith("swsh") || s.startsWith("cel25")) return "swsh";
+  if (s === "smp" || s.startsWith("sm")) return "sm";
+  if (s === "xyp" || s.startsWith("xy")) return "xy";
+  if (s === "bwp" || s.startsWith("bw")) return "bw";
+  if (s === "hgssp" || s.startsWith("hgss")) return "hgss";
+  if (s === "dpp" || s.startsWith("dp")) return "dp";
+  if (s === "basep" || s.startsWith("base")) return "base";
+  return undefined;
+}
+
+function extractSerieFromAssetUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const match = url.match(/assets\.tcgdex\.net\/[^/]+\/([^/]+)\//i);
+  return match?.[1];
+}
+
+export function isTcgPocketCard(params: {
+  setId: string;
+  image?: string;
+  serie?: string;
+}): boolean {
+  const { setId, image, serie } = params;
+  return Boolean(
+    image?.includes("/tcgp/") || serie === "tcgp" || /^(A\d|B\d|P-A)/.test(setId),
+  );
+}
+
+export function isPhysicalTcgCard(card: {
+  id?: string;
+  setId?: string;
+  localId?: string;
+  image?: string;
+  serie?: string;
+}): boolean {
+  const setId = card.setId ?? (card.id ? extractSetId(card.id, card.localId ?? "") : "");
+  return !isTcgPocketCard({ setId, image: card.image, serie: card.serie });
+}
+
+export function isPromoSet(setId: string, setName?: string): boolean {
+  return (
+    PROMO_SET_IDS.has(setId.toLowerCase()) ||
+    (setName ?? "").toLowerCase().includes("promo")
+  );
 }
 
 export function getTcgCardImageUrl(imageBase: string, quality: "low" | "high" = "low"): string {
   const clean = imageBase.trim().replace(/\/+$/, "");
+  if (clean.includes("assets.tcgdex.net") && /\/(low|high)\.(webp|png)$/i.test(clean)) {
+    return clean.replace(/\/(low|high)\.(webp|png)$/i, `/${quality}.webp`);
+  }
   if (/\.(webp|png|jpg|jpeg)$/i.test(clean)) return clean;
   return `${clean}/${quality}.webp`;
 }
@@ -110,8 +190,72 @@ export function getTcgCardImageFallbackUrl(
   imageBase: string,
   quality: "low" | "high" = "low",
 ): string {
-  const clean = imageBase.trim().replace(/\/+$/, "").replace(/\.(webp|png|jpg|jpeg)$/i, "");
+  const clean = imageBase.trim().replace(/\/+$/, "");
+  if (clean.includes("assets.tcgdex.net")) {
+    const base = clean.replace(/\/(low|high)\.(webp|png)$/i, "").replace(/\.(webp|png|jpg|jpeg)$/i, "");
+    return `${base}/${quality}.png`;
+  }
+  if (/\.(webp|png|jpg|jpeg)$/i.test(clean)) return clean;
   return `${clean}/${quality}.png`;
+}
+
+export function buildCardImageCandidates(params: {
+  image?: string;
+  setId: string;
+  localId: string;
+  serie?: string;
+  preferPt: boolean;
+  quality: "low" | "high";
+}): string[] {
+  const { image, setId, localId, serie, preferPt, quality } = params;
+  const candidates: string[] = [];
+
+  if (image) {
+    candidates.push(getTcgCardImageUrl(image, quality));
+    if (image.includes("assets.tcgdex.net") || !/\.(webp|png|jpg|jpeg)$/i.test(image)) {
+      candidates.push(getTcgCardImageFallbackUrl(image, quality));
+    }
+    if (image.includes("assets.tcgdex.net/pt/")) {
+      const enBase = image.replace("assets.tcgdex.net/pt/", "assets.tcgdex.net/en/");
+      candidates.push(getTcgCardImageUrl(enBase, quality));
+    }
+  }
+
+  const shouldAddPromoFallbacks =
+    !image ||
+    image.includes("assets.pokemon.com") ||
+    PROMO_SET_IDS.has(setId.toLowerCase());
+
+  if (shouldAddPromoFallbacks) {
+    const officialCode = OFFICIAL_POKEMON_SET_CODES[setId.toLowerCase()];
+    const numClean = /^\d+$/.test(localId) ? localId.replace(/^0+(?=\d)/, "") : localId;
+
+    if (officialCode) {
+      if (setId.toLowerCase() === "svp") {
+        if (preferPt) {
+          candidates.push(
+            `https://assets.pokemon.com/static-assets/content-assets/cms2-pt-br/img/cards/web/SVP/SVP_PT-BR_${numClean}.png`,
+          );
+        }
+        candidates.push(
+          `https://assets.pokemon.com/static-assets/content-assets/cms2/img/cards/web/SVP/SVP_EN_${numClean}.png`,
+        );
+      } else {
+        candidates.push(
+          `https://assets.pokemon.com/static-assets/content-assets/cms2/img/cards/web/${officialCode}/${officialCode}_EN_${numClean}.png`,
+        );
+      }
+    }
+
+    const resolvedSerie = serie ?? inferSerieFromSetId(setId);
+    if (resolvedSerie && resolvedSerie !== "tcgp") {
+      candidates.push(
+        `https://assets.tcgdex.net/en/${resolvedSerie}/${setId}/${localId}/${quality}.webp`,
+      );
+    }
+  }
+
+  return Array.from(new Set(candidates));
 }
 
 export function getLigaPokemonSearchUrl(pokemon: PokemonEntry): string {
@@ -173,9 +317,14 @@ async function loadSetsCatalog(): Promise<Record<string, SetMeta>> {
     if (enRes.status === "fulfilled") {
       enRes.value.forEach((s, idx) => {
         if (!s?.id) return;
+        const serie =
+          extractSerieFromAssetUrl(s.symbol) ??
+          extractSerieFromAssetUrl(s.logo) ??
+          inferSerieFromSetId(s.id);
         catalog[s.id] = {
           nameEn: s.name,
           officialCount: s.cardCount?.official || s.cardCount?.total,
+          serie,
           orderIndex: idx,
         };
       });
@@ -184,16 +333,24 @@ async function loadSetsCatalog(): Promise<Record<string, SetMeta>> {
     if (ptRes.status === "fulfilled") {
       ptRes.value.forEach((s, idx) => {
         if (!s?.id) return;
+        const ptSerie =
+          extractSerieFromAssetUrl(s.symbol) ??
+          extractSerieFromAssetUrl(s.logo) ??
+          inferSerieFromSetId(s.id);
         const existing = catalog[s.id];
         if (existing) {
           existing.namePt = s.name;
           if (!existing.officialCount) {
             existing.officialCount = s.cardCount?.official || s.cardCount?.total;
           }
+          if (!existing.serie && ptSerie) {
+            existing.serie = ptSerie;
+          }
         } else {
           catalog[s.id] = {
             namePt: s.name,
             officialCount: s.cardCount?.official || s.cardCount?.total,
+            serie: ptSerie,
             orderIndex: idx,
           };
         }
@@ -214,14 +371,48 @@ export function buildTcgCardSummary(params: {
   image?: string;
   lang: "pt" | "en";
   hasPtImage: boolean;
+  preferPt?: boolean;
   setMeta?: SetMeta;
+  inferredSerie?: string;
 }): TcgDexCardSummary {
-  const { id, localId, name, nameEn, image, lang, hasPtImage, setMeta } = params;
+  const {
+    id,
+    localId,
+    name,
+    nameEn,
+    image,
+    lang,
+    hasPtImage,
+    preferPt = true,
+    setMeta,
+    inferredSerie,
+  } = params;
   const setId = extractSetId(id, localId);
   const setName = setMeta?.namePt ?? setMeta?.nameEn ?? setId;
   const setNameEn = setMeta?.nameEn;
   const officialCount = setMeta?.officialCount;
   const displayNumber = formatCardDisplayNumber(localId, officialCount);
+  const serie =
+    extractSerieFromAssetUrl(image) ??
+    setMeta?.serie ??
+    inferredSerie ??
+    inferSerieFromSetId(setId);
+  const isPromo = isPromoSet(setId, setName);
+
+  const candidates = buildCardImageCandidates({
+    image,
+    setId,
+    localId,
+    serie,
+    preferPt,
+    quality: "low",
+  });
+  const primaryImage = image ?? candidates[0];
+  const fallbackImages = candidates.filter((u) => u !== primaryImage);
+  const hasKnownScan =
+    Boolean(image) ||
+    Boolean(OFFICIAL_POKEMON_SET_CODES[setId.toLowerCase()]) ||
+    setId.toLowerCase() === "mep";
 
   const isDigits = /^\d+$/.test(localId);
   const strippedLocal = isDigits ? localId.replace(/^0+(?=\d)/, "") : localId;
@@ -234,7 +425,16 @@ export function buildTcgCardSummary(params: {
   }
 
   const searchText = normalizeCardSearch(
-    [name, nameEn ?? "", id, setId, setName, setNameEn ?? "", ...extraNums].join(" "),
+    [
+      name,
+      nameEn ?? "",
+      id,
+      setId,
+      setName,
+      setNameEn ?? "",
+      isPromo ? "promo" : "",
+      ...extraNums,
+    ].join(" "),
   );
 
   return {
@@ -242,12 +442,16 @@ export function buildTcgCardSummary(params: {
     localId,
     name,
     nameEn,
-    image,
+    image: primaryImage,
+    fallbackImages,
     lang,
     hasPtImage,
+    isPromo,
+    hasKnownScan,
     setId,
     setName,
     setNameEn,
+    serie,
     officialCount,
     displayNumber,
     searchText,
@@ -330,9 +534,22 @@ async function fetchRawCardsByDexId(
     }));
 }
 
+function sortTcgCards(cards: TcgDexCardSummary[], setsCatalog: Record<string, SetMeta>) {
+  cards.sort((a, b) => {
+    const scanRankA = a.hasKnownScan ? 0 : 1;
+    const scanRankB = b.hasKnownScan ? 0 : 1;
+    if (scanRankA !== scanRankB) return scanRankA - scanRankB;
+
+    const orderA = setsCatalog[a.setId]?.orderIndex ?? -1;
+    const orderB = setsCatalog[b.setId]?.orderIndex ?? -1;
+    if (orderB !== orderA) return orderB - orderA;
+    return a.localId.localeCompare(b.localId, undefined, { numeric: true });
+  });
+}
+
 /**
  * Busca todas as cartas físicas de um Pokémon na TCGdex (por dexId),
- * mesclando PT-BR + EN por padrão para incluir coleções clássicas e promos sem scan PT.
+ * incluindo cartas promo sem scan indexado na TCGdex (com fallback oficial de CDN).
  */
 export async function searchTcgCardsForPokemon(
   pokemon: PokemonEntry,
@@ -343,7 +560,7 @@ export async function searchTcgCardsForPokemon(
   if (cached) return cached;
 
   const setsPromise = loadSetsCatalog();
-  let mergedCards: TcgDexCardSummary[] = [];
+  const mergedCards: TcgDexCardSummary[] = [];
   let totalPtImages = 0;
   let totalEnOnlyImages = 0;
 
@@ -360,6 +577,14 @@ export async function searchTcgCardsForPokemon(
 
     const ptList = ptRes ?? [];
     const enList = enRes ?? [];
+    const inferredSeries: Record<string, string> = {};
+    for (const c of [...ptList, ...enList]) {
+      const s = extractSerieFromAssetUrl(c.image);
+      if (s) {
+        inferredSeries[extractSetId(c.id, c.localId)] = s;
+      }
+    }
+
     const ptById = new Map(ptList.map((c) => [c.id, c]));
     const enById = new Map(enList.map((c) => [c.id, c]));
     const allIds = new Set<string>([...ptById.keys(), ...enById.keys()]);
@@ -367,17 +592,21 @@ export async function searchTcgCardsForPokemon(
     for (const id of allIds) {
       const ptCard = ptById.get(id);
       const enCard = enById.get(id);
-
-      const ptHasImg = Boolean(ptCard && isPhysicalTcgCard(ptCard));
-      const enHasImg = Boolean(enCard && isPhysicalTcgCard(enCard));
-
-      if (!ptHasImg && !enHasImg) continue;
-
       const localId = ptCard?.localId || enCard?.localId || "";
       const setId = extractSetId(id, localId);
       const setMeta = setsCatalog[setId];
+      const serie = setMeta?.serie ?? inferredSeries[setId] ?? inferSerieFromSetId(setId);
 
-      if (ptHasImg && ptCard) {
+      if (
+        isTcgPocketCard({ setId, image: ptCard?.image ?? enCard?.image, serie })
+      ) {
+        continue;
+      }
+
+      const ptHasDirectImg = Boolean(ptCard?.image);
+      const enHasDirectImg = Boolean(enCard?.image);
+
+      if (ptHasDirectImg && ptCard) {
         totalPtImages++;
         mergedCards.push(
           buildTcgCardSummary({
@@ -388,10 +617,12 @@ export async function searchTcgCardsForPokemon(
             image: ptCard.image,
             lang: "pt",
             hasPtImage: true,
+            preferPt: true,
             setMeta,
+            inferredSerie: serie,
           }),
         );
-      } else if (enHasImg && enCard) {
+      } else if (enHasDirectImg && enCard) {
         totalEnOnlyImages++;
         mergedCards.push(
           buildTcgCardSummary({
@@ -402,47 +633,76 @@ export async function searchTcgCardsForPokemon(
             image: enCard.image,
             lang: "en",
             hasPtImage: false,
+            preferPt: false,
             setMeta,
+            inferredSerie: serie,
+          }),
+        );
+      } else {
+        // Sem campo image na TCGdex (ex.: promos SVP-205, SVP-216, MEP, SMP): usa fallback oficial
+        const usePtLang = Boolean(ptCard);
+        if (!usePtLang) totalEnOnlyImages++;
+        mergedCards.push(
+          buildTcgCardSummary({
+            id,
+            localId,
+            name: ptCard?.name ?? enCard?.name ?? id,
+            nameEn: enCard?.name,
+            image: undefined,
+            lang: usePtLang ? "pt" : "en",
+            hasPtImage: usePtLang && setId.toLowerCase() === "svp",
+            preferPt: usePtLang,
+            setMeta,
+            inferredSerie: serie,
           }),
         );
       }
     }
 
-    mergedCards.sort((a, b) => {
-      const orderA = setsCatalog[a.setId]?.orderIndex ?? -1;
-      const orderB = setsCatalog[b.setId]?.orderIndex ?? -1;
-      if (orderB !== orderA) return orderB - orderA;
-      return a.localId.localeCompare(b.localId, undefined, { numeric: true });
-    });
+    sortTcgCards(mergedCards, setsCatalog);
   } else {
     const [rawList, setsCatalog] = await Promise.all([
       fetchRawCardsByDexId(pokemon, mode),
       setsPromise,
     ]);
 
-    mergedCards = rawList.filter(isPhysicalTcgCard).map((c) => {
+    const inferredSeries: Record<string, string> = {};
+    for (const c of rawList) {
+      const s = extractSerieFromAssetUrl(c.image);
+      if (s) {
+        inferredSeries[extractSetId(c.id, c.localId)] = s;
+      }
+    }
+
+    for (const c of rawList) {
       const setId = extractSetId(c.id, c.localId);
+      const setMeta = setsCatalog[setId];
+      const serie = setMeta?.serie ?? inferredSeries[setId] ?? inferSerieFromSetId(setId);
+
+      if (isTcgPocketCard({ setId, image: c.image, serie })) {
+        continue;
+      }
+
       const isPt = mode === "pt";
       if (isPt) totalPtImages++;
       else totalEnOnlyImages++;
 
-      return buildTcgCardSummary({
-        id: c.id,
-        localId: c.localId,
-        name: c.name,
-        image: c.image,
-        lang: mode,
-        hasPtImage: isPt,
-        setMeta: setsCatalog[setId],
-      });
-    });
+      mergedCards.push(
+        buildTcgCardSummary({
+          id: c.id,
+          localId: c.localId,
+          name: c.name,
+          image: c.image,
+          lang: mode,
+          hasPtImage: isPt && Boolean(c.image || setId.toLowerCase() === "svp"),
+          preferPt: isPt,
+          setMeta,
+          inferredSerie: serie,
+        }),
+      );
+    }
 
-    mergedCards.sort((a, b) => {
-      const orderA = setsCatalog[a.setId]?.orderIndex ?? -1;
-      const orderB = setsCatalog[b.setId]?.orderIndex ?? -1;
-      if (orderB !== orderA) return orderB - orderA;
-      return a.localId.localeCompare(b.localId, undefined, { numeric: true });
-    });
+    sortTcgCards(mergedCards, setsCatalog);
   }
 
   const result: TcgCardSearchResult = {

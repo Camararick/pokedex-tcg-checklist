@@ -11,6 +11,7 @@ import {
   Star,
   Trash2,
   X,
+  ZoomIn,
 } from "lucide-react";
 import {
   getEvolutionFamilyIds,
@@ -30,6 +31,7 @@ import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-la
 import type { CardDetails } from "@/lib/local-store";
 import { CARD_LANGUAGES, CARD_RARITIES } from "@/lib/tcg-options";
 import {
+  buildCardImageCandidates,
   fetchTcgCardDetail,
   getLigaPokemonSearchUrl,
   getPokemonOfficialTcgSearchUrl,
@@ -41,6 +43,69 @@ import {
   type TcgDexCardSummary,
   type TcgPickerMode,
 } from "@/lib/tcgdex";
+
+interface ZoomedCardState {
+  card?: TcgDexCardSummary;
+  title: string;
+  subtitle: string;
+  candidates: string[];
+}
+
+interface CardImageWithFallbackProps {
+  candidates: string[];
+  alt: string;
+  className?: string;
+  loading?: "lazy" | "eager";
+  fallbackPokemon?: PokemonEntry;
+  onResolvedUrl?: (url: string) => void;
+}
+
+function CardImageWithFallback({
+  candidates,
+  alt,
+  className,
+  loading = "lazy",
+  fallbackPokemon,
+  onResolvedUrl,
+}: CardImageWithFallbackProps) {
+  const [attemptIndex, setAttemptIndex] = useState(0);
+  const candidatesKey = candidates.join("|");
+
+  useEffect(() => {
+    setAttemptIndex(0);
+  }, [candidatesKey]);
+
+  const currentSrc = candidates[attemptIndex];
+
+  if (!currentSrc) {
+    if (!fallbackPokemon) return null;
+    return (
+      <div className="tcg-picker-no-img">
+        <img
+          src={getPokemonArtworkUrl(fallbackPokemon.id)}
+          onError={(e) => {
+            const img = e.currentTarget as HTMLImageElement;
+            img.onerror = null;
+            img.src = getPokemonSpriteFallbackUrl(fallbackPokemon.id);
+          }}
+          alt={fallbackPokemon.name}
+        />
+        <span>Sem scan</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={currentSrc}
+      alt={alt}
+      className={className}
+      loading={loading}
+      onLoad={() => onResolvedUrl?.(currentSrc)}
+      onError={() => setAttemptIndex((i) => i + 1)}
+    />
+  );
+}
 
 interface CardDetailsModalProps {
   pokemon: PokemonEntry | null;
@@ -88,11 +153,14 @@ export function CardDetailsModal({
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [tcgCards, setTcgCards] = useState<TcgDexCardSummary[]>([]);
   const [enOnlyCount, setEnOnlyCount] = useState(0);
+  const [zoomedCard, setZoomedCard] = useState<ZoomedCardState | null>(null);
   const pickerReqIdRef = useRef(0);
+  const resolvedUrlsRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     if (!pokemon) return;
     pickerReqIdRef.current++;
+    resolvedUrlsRef.current = {};
     setLanguage(details?.language ?? "");
     setRarity(details?.rarity ?? "");
     setReverseHolo(Boolean(details?.reverseHolo));
@@ -113,11 +181,25 @@ export function CardDetailsModal({
     setPickerError(null);
     setTcgCards([]);
     setEnOnlyCount(0);
+    setZoomedCard(null);
   }, [pokemon, details]);
 
   useEffect(() => {
     setPickerVisibleCount(PICKER_PAGE_SIZE);
   }, [pickerFilter, pickerMode]);
+
+  useEffect(() => {
+    if (!zoomedCard) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setZoomedCard(null);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [zoomedCard]);
 
   async function loadTcgDexCards(targetMode: TcgPickerMode) {
     if (!pokemon) return;
@@ -152,16 +234,74 @@ export function CardDetailsModal({
     }
   }
 
-  async function handleSelectTcgCard(card: TcgDexCardSummary) {
+  function getHighResCandidatesForCard(card: TcgDexCardSummary): string[] {
+    const resolved = resolvedUrlsRef.current[card.id];
+    const fromCard = buildCardImageCandidates({
+      image: card.image,
+      setId: card.setId,
+      localId: card.localId,
+      serie: card.serie,
+      preferPt: card.lang === "pt" || card.hasPtImage,
+      quality: "high",
+    });
+    const list: string[] = [];
+    if (resolved) {
+      list.push(getTcgCardImageUrl(resolved, "high"), resolved);
+    }
+    list.push(...fromCard);
+    if (card.fallbackImages?.length) {
+      list.push(...card.fallbackImages);
+    }
+    return Array.from(new Set(list.filter(Boolean)));
+  }
+
+  function handleZoomPickerCard(card: TcgDexCardSummary) {
+    setZoomedCard({
+      card,
+      title: card.name,
+      subtitle: `${card.setName} (${card.displayNumber})${!card.hasPtImage ? " · Scan EN" : ""}`,
+      candidates: getHighResCandidatesForCard(card),
+    });
+  }
+
+  function handleZoomSelectedBanner() {
+    if (!pokemon || !cardImage) return;
+    const matchedCard = cardId ? tcgCards.find((c) => c.id === cardId) : undefined;
+    const candidates = matchedCard
+      ? getHighResCandidatesForCard(matchedCard)
+      : Array.from(
+          new Set(
+            [
+              getTcgCardImageUrl(cardImage, "high"),
+              cardImage,
+              getTcgCardImageFallbackUrl(cardImage, "high"),
+              getTcgCardImageFallbackUrl(cardImage, "low"),
+            ].filter(Boolean),
+          ),
+        );
+    setZoomedCard({
+      title: cardName ?? pokemon.name,
+      subtitle: [setName, cardId].filter(Boolean).join(" · "),
+      candidates,
+    });
+  }
+
+  async function handleSelectTcgCard(card: TcgDexCardSummary, explicitImageUrl?: string) {
+    const chosenImage =
+      explicitImageUrl ??
+      resolvedUrlsRef.current[card.id] ??
+      card.image ??
+      card.fallbackImages[0];
     setCardId(card.id);
     setCardName(card.name);
-    setCardImage(card.image);
+    setCardImage(chosenImage);
     setCardLang(card.lang);
     setSetName(`${card.setName} (${card.displayNumber})`);
     if (!language) {
       setLanguage(card.lang === "pt" ? "pt-BR" : "en");
     }
     setShowPicker(false);
+    setZoomedCard(null);
 
     // Busca detalhes completos em segundo plano para preencher Raridade e refinar Set PT
     const detail = await fetchTcgCardDetail(card.id, card.lang);
@@ -366,17 +506,31 @@ export function CardDetailsModal({
         {/* Preview da carta real selecionada */}
         {cardImage && (
           <div className="selected-tcg-banner">
-            <img
-              src={getTcgCardImageUrl(cardImage, "low")}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = getTcgCardImageFallbackUrl(
-                  cardImage,
-                  "low",
-                );
-              }}
-              alt={cardName ?? pokemon.name}
-              className="selected-tcg-thumb"
-            />
+            <button
+              type="button"
+              className="selected-tcg-thumb-btn"
+              onClick={handleZoomSelectedBanner}
+              title="Ampliar carta"
+              aria-label={`Ampliar ${cardName ?? pokemon.name}`}
+            >
+              <CardImageWithFallback
+                candidates={Array.from(
+                  new Set(
+                    [
+                      getTcgCardImageUrl(cardImage, "low"),
+                      cardImage,
+                      getTcgCardImageFallbackUrl(cardImage, "low"),
+                      ...(cardId
+                        ? (tcgCards.find((c) => c.id === cardId)?.fallbackImages ?? [])
+                        : []),
+                    ].filter(Boolean),
+                  ),
+                )}
+                alt={cardName ?? pokemon.name}
+                className="selected-tcg-thumb"
+                fallbackPokemon={pokemon}
+              />
+            </button>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: "0.86rem" }}>
                 {cardName ?? pokemon.name}
@@ -384,7 +538,14 @@ export function CardDetailsModal({
               <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                 Carta TCG selecionada {cardId ? `· ${cardId}` : ""}
               </div>
-              <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.4rem" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.4rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={handleZoomSelectedBanner}
+                >
+                  <ZoomIn size={13} /> Ampliar
+                </button>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -536,41 +697,67 @@ export function CardDetailsModal({
             ) : (
               <>
                 <div className="tcg-picker-grid">
-                  {visiblePickerCards.map((card) => (
-                    <button
-                      key={`${card.lang}:${card.id}`}
-                      type="button"
-                      className={`tcg-picker-item ${cardId === card.id ? "selected" : ""}`}
-                      onClick={() => void handleSelectTcgCard(card)}
-                    >
-                      {card.image && (
-                        <img
-                          src={getTcgCardImageUrl(card.image, "low")}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src =
-                              getTcgCardImageFallbackUrl(card.image!, "low");
+                  {visiblePickerCards.map((card) => {
+                    const thumbCandidates = Array.from(
+                      new Set([
+                        ...buildCardImageCandidates({
+                          image: card.image,
+                          setId: card.setId,
+                          localId: card.localId,
+                          serie: card.serie,
+                          preferPt: card.lang === "pt" || card.hasPtImage,
+                          quality: "low",
+                        }),
+                        ...(card.fallbackImages ?? []),
+                      ]),
+                    );
+                    return (
+                      <div key={`${card.lang}:${card.id}`} className="tcg-picker-card-wrap">
+                        <button
+                          type="button"
+                          className={`tcg-picker-item ${cardId === card.id ? "selected" : ""}`}
+                          onClick={() => void handleSelectTcgCard(card)}
+                        >
+                          <CardImageWithFallback
+                            candidates={thumbCandidates}
+                            alt={card.name}
+                            loading="lazy"
+                            fallbackPokemon={pokemon}
+                            onResolvedUrl={(url) => {
+                              resolvedUrlsRef.current[card.id] = url;
+                            }}
+                          />
+                          <span
+                            className="tcg-picker-caption"
+                            title={`${card.name} · ${card.setName} (${card.displayNumber})`}
+                          >
+                            {card.name}
+                          </span>
+                          <span className="tcg-picker-sub" title={card.setName}>
+                            {card.setName}
+                          </span>
+                          <div className="tcg-picker-meta-row">
+                            <span className="tcg-picker-num">{card.displayNumber}</span>
+                            {!card.hasPtImage && pickerMode === "all" && (
+                              <span className="tcg-picker-lang-badge">EN</span>
+                            )}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          className="tcg-zoom-btn"
+                          title={`Ampliar ${card.name}`}
+                          aria-label={`Ampliar ${card.name} (${card.displayNumber})`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleZoomPickerCard(card);
                           }}
-                          alt={card.name}
-                          loading="lazy"
-                        />
-                      )}
-                      <span
-                        className="tcg-picker-caption"
-                        title={`${card.name} · ${card.setName} (${card.displayNumber})`}
-                      >
-                        {card.name}
-                      </span>
-                      <span className="tcg-picker-sub" title={card.setName}>
-                        {card.setName}
-                      </span>
-                      <div className="tcg-picker-meta-row">
-                        <span className="tcg-picker-num">{card.displayNumber}</span>
-                        {!card.hasPtImage && pickerMode === "all" && (
-                          <span className="tcg-picker-lang-badge">EN</span>
-                        )}
+                        >
+                          <ZoomIn size={13} />
+                        </button>
                       </div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {pickerVisibleCount < filteredPickerCards.length && (
@@ -710,6 +897,57 @@ export function CardDetailsModal({
           </div>
         </form>
       </div>
+      {zoomedCard && (
+        <div
+          className="card-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Visualização ampliada de ${zoomedCard.title}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoomedCard(null);
+          }}
+        >
+          <div className="card-lightbox-panel" onClick={(e) => e.stopPropagation()}>
+            <CardImageWithFallback
+              candidates={zoomedCard.candidates}
+              alt={zoomedCard.title}
+              className="card-lightbox-img"
+              loading="eager"
+              fallbackPokemon={pokemon}
+              onResolvedUrl={(url) => {
+                if (zoomedCard.card && !resolvedUrlsRef.current[zoomedCard.card.id]) {
+                  resolvedUrlsRef.current[zoomedCard.card.id] = url;
+                }
+              }}
+            />
+            <div className="card-lightbox-meta">
+              <div className="card-lightbox-title">{zoomedCard.title}</div>
+              {zoomedCard.subtitle && (
+                <div className="card-lightbox-subtitle">{zoomedCard.subtitle}</div>
+              )}
+            </div>
+            <div className="card-lightbox-actions">
+              {zoomedCard.card && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleSelectTcgCard(zoomedCard.card!)}
+                >
+                  <Check size={16} /> Selecionar esta carta
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setZoomedCard(null)}
+              >
+                <X size={16} /> Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

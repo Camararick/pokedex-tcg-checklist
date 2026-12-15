@@ -10,8 +10,10 @@ import { POKEDEX_BY_ID } from "@/data/pokedex";
 import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
 import { getPokemonTcgEnergies } from "@/lib/tcg-energy";
 import {
+  buildCardImageCandidates,
   buildTcgCardSummary,
   isPhysicalTcgCard,
+  isTcgPocketCard,
   matchesTcgCardQuery,
 } from "@/lib/tcgdex";
 import { buildWhatsAppListText } from "@/lib/whatsapp-list";
@@ -213,14 +215,64 @@ describe("tcgdex card matching & number formatting", () => {
     },
   });
 
-  it("formata corretamente displayNumber e exclui cartas do TCG Pocket", () => {
+  const rocketMewtwoPromo = buildTcgCardSummary({
+    id: "svp-205",
+    localId: "205",
+    name: "Mewtwo ex da Equipe Rocket",
+    nameEn: "Team Rocket's Mewtwo ex",
+    image: undefined,
+    lang: "pt",
+    hasPtImage: false,
+    setMeta: {
+      namePt: "SVP Black Star Promos",
+      nameEn: "SVP Black Star Promos",
+      officialCount: 225,
+      orderIndex: 205,
+    },
+  });
+
+  it("formata corretamente displayNumber e exclui cartas do TCG Pocket preservando promos", () => {
     expect(baseSetPikachu.displayNumber).toBe("58/102");
     expect(celebrationsPikachu.displayNumber).toBe("5/25");
     expect(ashPikachu.displayNumber).toBe("SM108");
+    expect(rocketMewtwoPromo.displayNumber).toBe("205/225");
 
-    expect(isPhysicalTcgCard({ image: "https://assets.tcgdex.net/en/base/base1/58" })).toBe(true);
-    expect(isPhysicalTcgCard({ image: "https://assets.tcgdex.net/en/tcgp/A1/094" })).toBe(false);
-    expect(isPhysicalTcgCard({ image: undefined })).toBe(false);
+    expect(isTcgPocketCard({ setId: "A1", image: "https://assets.tcgdex.net/en/tcgp/A1/094" })).toBe(true);
+    expect(isTcgPocketCard({ setId: "A2b" })).toBe(true);
+    expect(isTcgPocketCard({ setId: "svp" })).toBe(false);
+
+    expect(
+      isPhysicalTcgCard({
+        id: "base1-58",
+        setId: "base1",
+        localId: "58",
+        image: "https://assets.tcgdex.net/en/base/base1/58",
+      }),
+    ).toBe(true);
+    expect(
+      isPhysicalTcgCard({
+        id: "A1-094",
+        setId: "A1",
+        localId: "094",
+        image: "https://assets.tcgdex.net/en/tcgp/A1/094",
+      }),
+    ).toBe(false);
+    expect(
+      isPhysicalTcgCard({
+        id: "svp-205",
+        setId: "svp",
+        localId: "205",
+        image: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      isPhysicalTcgCard({
+        id: "A1-094",
+        setId: "A1",
+        localId: "094",
+        image: undefined,
+      }),
+    ).toBe(false);
   });
 
   it("encontra Pikachu 58/102 (Coleção Básica), 005/025 (Celebrações) e Ash SM108", () => {
@@ -237,5 +289,47 @@ describe("tcgdex card matching & number formatting", () => {
     for (const q of ["SM108", "pikachu do ash sm108", "pikachu do ash", "ash"]) {
       expect(matchesTcgCardQuery(ashPikachu, q)).toBe(true);
     }
+  });
+
+  it("encontra promos sem campo image na API (Mewtwo ex da Equipe Rocket svp-205) e gera candidatos de imagem", () => {
+    expect(rocketMewtwoPromo.isPromo).toBe(true);
+    expect(rocketMewtwoPromo.hasKnownScan).toBe(true);
+
+    for (const q of [
+      "mewtwo ex da equipe rocket 205 promo",
+      "rocket 205",
+      "promo 205",
+      "205",
+    ]) {
+      expect(matchesTcgCardQuery(rocketMewtwoPromo, q)).toBe(true);
+    }
+
+    const candidates = buildCardImageCandidates({
+      image: undefined,
+      setId: "svp",
+      localId: "205",
+      serie: "sv",
+      preferPt: true,
+      quality: "low",
+    });
+    expect(candidates).toContain("https://assets.tcgdex.net/en/sv/svp/205/low.webp");
+    expect(candidates).toContain(
+      "https://assets.pokemon.com/static-assets/content-assets/cms2/img/cards/web/SVP/SVP_EN_205.png",
+    );
+
+    const thumbCandidatesWithSyntheticPrimary = buildCardImageCandidates({
+      image: rocketMewtwoPromo.image,
+      setId: rocketMewtwoPromo.setId,
+      localId: rocketMewtwoPromo.localId,
+      serie: rocketMewtwoPromo.serie,
+      preferPt: true,
+      quality: "low",
+    });
+    expect(thumbCandidatesWithSyntheticPrimary).toContain(
+      "https://assets.pokemon.com/static-assets/content-assets/cms2/img/cards/web/SVP/SVP_EN_205.png",
+    );
+    expect(thumbCandidatesWithSyntheticPrimary).toContain(
+      "https://assets.tcgdex.net/en/sv/svp/205/low.webp",
+    );
   });
 });
