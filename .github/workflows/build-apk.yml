@@ -5,6 +5,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -39,8 +42,34 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Prepare APK file
+        id: apk
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            APK_NAME="PokedexTCG-${GITHUB_REF_NAME}.apk"
+          else
+            APK_NAME="PokedexTCG-debug.apk"
+          fi
+          cp android/app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
+          echo "name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: PokedexTCG-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.apk.outputs.name }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_FILE="${{ steps.apk.outputs.name }}"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${APK_FILE}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
+              --title "Pokédex TCG ${GITHUB_REF_NAME} (Android APK)" \
+              --notes "APK Android oficial do Pokédex TCG Checklist (1.025 Pokémon em pt-BR, cartas reais TCGdex com zoom e promos, posição personalizada de pasta/página e sincronização com Google Drive já pré-configurada)."
+          fi
