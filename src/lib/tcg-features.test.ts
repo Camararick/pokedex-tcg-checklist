@@ -9,6 +9,11 @@ import {
 import { POKEDEX_BY_ID } from "@/data/pokedex";
 import { getPokemonBinderSlot, type BinderLayoutSettings } from "@/lib/binder-layout";
 import { getPokemonTcgEnergies } from "@/lib/tcg-energy";
+import {
+  buildTcgCardSummary,
+  isPhysicalTcgCard,
+  matchesTcgCardQuery,
+} from "@/lib/tcgdex";
 import { buildWhatsAppListText } from "@/lib/whatsapp-list";
 
 describe("binder-layout (Pasta física 3x3 e 4x3)", () => {
@@ -168,5 +173,69 @@ describe("evolutions (Cadeias evolutivas)", () => {
 
     const expanded = expandIdsWithEvolutionFamilies([25, 123]);
     expect(Array.from(expanded).sort((a, b) => a - b)).toEqual([25, 26, 123, 172, 212, 900]);
+  });
+});
+
+describe("tcgdex card matching & number formatting", () => {
+  const baseSetPikachu = buildTcgCardSummary({
+    id: "base1-58",
+    localId: "58",
+    name: "Pikachu",
+    image: "https://assets.tcgdex.net/en/base/base1/58",
+    lang: "en",
+    hasPtImage: false,
+    setMeta: { namePt: "Coleção Básica", nameEn: "Base Set", officialCount: 102, orderIndex: 1 },
+  });
+
+  const celebrationsPikachu = buildTcgCardSummary({
+    id: "cel25-5",
+    localId: "5",
+    name: "Pikachu",
+    nameEn: "Pikachu",
+    image: "https://assets.tcgdex.net/pt/swsh/cel25/5",
+    lang: "pt",
+    hasPtImage: true,
+    setMeta: { namePt: "Celebrações", nameEn: "Celebrations", officialCount: 25, orderIndex: 165 },
+  });
+
+  const ashPikachu = buildTcgCardSummary({
+    id: "smp-SM108",
+    localId: "SM108",
+    name: "Ash's Pikachu",
+    image: "https://assets.tcgdex.net/en/sm/smp/SM108",
+    lang: "en",
+    hasPtImage: false,
+    setMeta: {
+      namePt: "Sol e Lua Promos",
+      nameEn: "SM Black Star Promos",
+      officialCount: 248,
+      orderIndex: 130,
+    },
+  });
+
+  it("formata corretamente displayNumber e exclui cartas do TCG Pocket", () => {
+    expect(baseSetPikachu.displayNumber).toBe("58/102");
+    expect(celebrationsPikachu.displayNumber).toBe("5/25");
+    expect(ashPikachu.displayNumber).toBe("SM108");
+
+    expect(isPhysicalTcgCard({ image: "https://assets.tcgdex.net/en/base/base1/58" })).toBe(true);
+    expect(isPhysicalTcgCard({ image: "https://assets.tcgdex.net/en/tcgp/A1/094" })).toBe(false);
+    expect(isPhysicalTcgCard({ image: undefined })).toBe(false);
+  });
+
+  it("encontra Pikachu 58/102 (Coleção Básica), 005/025 (Celebrações) e Ash SM108", () => {
+    for (const q of ["58/102", "pikachu 58/102", "058/102", "colecao basica", "base set"]) {
+      expect(matchesTcgCardQuery(baseSetPikachu, q)).toBe(true);
+    }
+    expect(matchesTcgCardQuery(celebrationsPikachu, "58/102")).toBe(false);
+
+    for (const q of ["005/025", "5/25", "005", "pikachu 005/025", "celebracoes"]) {
+      expect(matchesTcgCardQuery(celebrationsPikachu, q)).toBe(true);
+    }
+    expect(matchesTcgCardQuery(baseSetPikachu, "005/025")).toBe(false);
+
+    for (const q of ["SM108", "pikachu do ash sm108", "pikachu do ash", "ash"]) {
+      expect(matchesTcgCardQuery(ashPikachu, q)).toBe(true);
+    }
   });
 });

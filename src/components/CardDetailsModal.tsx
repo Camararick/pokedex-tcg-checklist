@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   Check,
@@ -36,8 +36,10 @@ import {
   getTcgCardImageFallbackUrl,
   getTcgCardImageUrl,
   mapTcgDexRarity,
+  matchesTcgCardQuery,
   searchTcgCardsForPokemon,
   type TcgDexCardSummary,
+  type TcgPickerMode,
 } from "@/lib/tcgdex";
 
 interface CardDetailsModalProps {
@@ -50,6 +52,8 @@ interface CardDetailsModalProps {
   onSelectPokemon: (pokemon: PokemonEntry) => void;
   onFilterFamily: (pokemon: PokemonEntry) => void;
 }
+
+const PICKER_PAGE_SIZE = 48;
 
 export function CardDetailsModal({
   pokemon,
@@ -77,15 +81,18 @@ export function CardDetailsModal({
   const [cardLang, setCardLang] = useState<"pt" | "en">("pt");
 
   const [showPicker, setShowPicker] = useState(false);
-  const [pickerLang, setPickerLang] = useState<"pt" | "en">("pt");
+  const [pickerMode, setPickerMode] = useState<TcgPickerMode>("all");
   const [pickerFilter, setPickerFilter] = useState("");
+  const [pickerVisibleCount, setPickerVisibleCount] = useState(PICKER_PAGE_SIZE);
   const [loadingCards, setLoadingCards] = useState(false);
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [tcgCards, setTcgCards] = useState<TcgDexCardSummary[]>([]);
-  const [pickerLangUsed, setPickerLangUsed] = useState<"pt" | "en">("pt");
+  const [enOnlyCount, setEnOnlyCount] = useState(0);
+  const pickerReqIdRef = useRef(0);
 
   useEffect(() => {
     if (!pokemon) return;
+    pickerReqIdRef.current++;
     setLanguage(details?.language ?? "");
     setRarity(details?.rarity ?? "");
     setReverseHolo(Boolean(details?.reverseHolo));
@@ -99,28 +106,41 @@ export function CardDetailsModal({
     setCardImage(details?.cardImage);
     setCardLang(details?.cardLang ?? "pt");
     setShowPicker(false);
+    setPickerMode("all");
     setPickerFilter("");
+    setPickerVisibleCount(PICKER_PAGE_SIZE);
+    setLoadingCards(false);
     setPickerError(null);
     setTcgCards([]);
+    setEnOnlyCount(0);
   }, [pokemon, details]);
 
-  async function loadTcgDexCards(targetLang: "pt" | "en") {
+  useEffect(() => {
+    setPickerVisibleCount(PICKER_PAGE_SIZE);
+  }, [pickerFilter, pickerMode]);
+
+  async function loadTcgDexCards(targetMode: TcgPickerMode) {
     if (!pokemon) return;
+    const reqId = ++pickerReqIdRef.current;
     setLoadingCards(true);
     setPickerError(null);
     try {
-      const res = await searchTcgCardsForPokemon(pokemon, targetLang);
+      const res = await searchTcgCardsForPokemon(pokemon, targetMode);
+      if (pickerReqIdRef.current !== reqId) return;
       setTcgCards(res.cards);
-      setPickerLangUsed(res.langUsed);
+      setEnOnlyCount(res.totalEnOnlyImages);
       if (res.cards.length === 0) {
         setPickerError("Nenhuma carta com imagem encontrada na TCGdex para este Pokémon.");
       }
     } catch {
+      if (pickerReqIdRef.current !== reqId) return;
       setPickerError(
         "Não foi possível consultar a TCGdex agora (verifique sua conexão com a internet).",
       );
     } finally {
-      setLoadingCards(false);
+      if (pickerReqIdRef.current === reqId) {
+        setLoadingCards(false);
+      }
     }
   }
 
@@ -128,7 +148,7 @@ export function CardDetailsModal({
     const next = !showPicker;
     setShowPicker(next);
     if (next && tcgCards.length === 0) {
-      void loadTcgDexCards(pickerLang);
+      void loadTcgDexCards(pickerMode);
     }
   }
 
@@ -137,19 +157,17 @@ export function CardDetailsModal({
     setCardName(card.name);
     setCardImage(card.image);
     setCardLang(card.lang);
+    setSetName(`${card.setName} (${card.displayNumber})`);
     if (!language) {
       setLanguage(card.lang === "pt" ? "pt-BR" : "en");
     }
     setShowPicker(false);
 
-    // Busca detalhes completos em segundo plano para preencher Set e Raridade automaticamente
+    // Busca detalhes completos em segundo plano para preencher Raridade e refinar Set PT
     const detail = await fetchTcgCardDetail(card.id, card.lang);
     if (detail) {
-      if (detail.set?.name) {
-        const formattedSet = detail.localId
-          ? `${detail.set.name} (${detail.localId})`
-          : detail.set.name;
-        setSetName(formattedSet);
+      if (detail.set?.name && (card.lang === "pt" || card.setName === card.setId)) {
+        setSetName(`${detail.set.name} (${card.displayNumber})`);
       }
       const mapped = mapTcgDexRarity(detail.rarity);
       if (mapped) setRarity(mapped);
@@ -167,15 +185,9 @@ export function CardDetailsModal({
   const evoCollectedCount = evoFamilyIds.filter((id) => Boolean(collected[String(id)])).length;
 
   const filteredPickerCards = pickerFilter.trim()
-    ? tcgCards.filter((c) => {
-        const q = pickerFilter.toLowerCase();
-        return (
-          c.name.toLowerCase().includes(q) ||
-          c.id.toLowerCase().includes(q) ||
-          c.localId.toLowerCase().includes(q)
-        );
-      })
+    ? tcgCards.filter((c) => matchesTcgCardQuery(c, pickerFilter))
     : tcgCards;
+  const visiblePickerCards = filteredPickerCards.slice(0, pickerVisibleCount);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -378,7 +390,7 @@ export function CardDetailsModal({
                   className="btn btn-sm"
                   onClick={() => {
                     setShowPicker(true);
-                    if (tcgCards.length === 0) void loadTcgDexCards(pickerLang);
+                    if (tcgCards.length === 0) void loadTcgDexCards(pickerMode);
                   }}
                 >
                   Trocar
@@ -411,15 +423,30 @@ export function CardDetailsModal({
                 gap: "0.45rem",
               }}
             >
-              <strong style={{ fontSize: "0.82rem" }}>
-                Cartas reais ({pickerLangUsed === "pt" ? "Português BR" : "Inglês — fallback"})
+              <strong style={{ fontSize: "0.82rem" }} id="tcg-picker-heading">
+                Cartas TCG
+                {!loadingCards && tcgCards.length > 0
+                  ? pickerFilter.trim()
+                    ? ` (${filteredPickerCards.length} de ${tcgCards.length})`
+                    : ` (${tcgCards.length})`
+                  : ""}
               </strong>
-              <div className="segmented">
+              <div className="segmented" role="group" aria-label="Idioma do catálogo de cartas">
                 <button
                   type="button"
-                  className={pickerLang === "pt" ? "active" : ""}
+                  className={pickerMode === "all" ? "active" : ""}
                   onClick={() => {
-                    setPickerLang("pt");
+                    setPickerMode("all");
+                    void loadTcgDexCards("all");
+                  }}
+                >
+                  Todas (PT+EN)
+                </button>
+                <button
+                  type="button"
+                  className={pickerMode === "pt" ? "active" : ""}
+                  onClick={() => {
+                    setPickerMode("pt");
                     void loadTcgDexCards("pt");
                   }}
                 >
@@ -427,9 +454,9 @@ export function CardDetailsModal({
                 </button>
                 <button
                   type="button"
-                  className={pickerLang === "en" ? "active" : ""}
+                  className={pickerMode === "en" ? "active" : ""}
                   onClick={() => {
-                    setPickerLang("en");
+                    setPickerMode("en");
                     void loadTcgDexCards("en");
                   }}
                 >
@@ -438,16 +465,33 @@ export function CardDetailsModal({
               </div>
             </div>
 
+            {pickerMode === "all" && enOnlyCount > 0 && !loadingCards && (
+              <p className="tcg-picker-note">
+                Coleções antigas/promos sem scan PT-BR na TCGdex aparecem com imagem em inglês (EN).
+              </p>
+            )}
+
             <div className="search-wrap" style={{ minWidth: 0 }}>
               <Search size={14} className="search-icon" />
               <input
+                id="tcg-picker-search"
                 type="text"
                 className="search-input"
                 style={{ minHeight: 34, fontSize: "0.82rem" }}
-                placeholder="Filtrar por nome ou código da coleção (ex.: sv03.5, ex)..."
+                placeholder="Filtrar por nº, nome ou coleção (ex.: 58/102, 005/025, SM108, Ash, 151)..."
                 value={pickerFilter}
                 onChange={(e) => setPickerFilter(e.target.value)}
               />
+              {pickerFilter && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={() => setPickerFilter("")}
+                  aria-label="Limpar filtro de cartas"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
             {loadingCards ? (
@@ -463,39 +507,93 @@ export function CardDetailsModal({
                   gap: "0.45rem",
                 }}
               >
-                <RefreshCw size={15} className="spin" /> Buscando cartas na TCGdex...
+                <RefreshCw size={15} className="spin" /> Buscando todas as cartas na TCGdex...
               </div>
             ) : pickerError ? (
               <div className="alert-box alert-error">{pickerError}</div>
-            ) : (
-              <div className="tcg-picker-grid">
-                {filteredPickerCards.map((card) => (
-                  <button
-                    key={card.id}
-                    type="button"
-                    className={`tcg-picker-item ${cardId === card.id ? "selected" : ""}`}
-                    onClick={() => void handleSelectTcgCard(card)}
-                  >
-                    {card.image && (
-                      <img
-                        src={getTcgCardImageUrl(card.image, "low")}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = getTcgCardImageFallbackUrl(
-                            card.image!,
-                            "low",
-                          );
-                        }}
-                        alt={card.name}
-                        loading="lazy"
-                      />
-                    )}
-                    <span className="tcg-picker-caption" title={`${card.name} (${card.id})`}>
-                      {card.name}
-                    </span>
-                    <span className="tcg-picker-sub">{card.id}</span>
-                  </button>
-                ))}
+            ) : filteredPickerCards.length === 0 ? (
+              <div
+                style={{
+                  padding: "1rem",
+                  textAlign: "center",
+                  fontSize: "0.8rem",
+                  color: "var(--text-muted)",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                }}
+              >
+                <span>Nenhuma carta corresponde ao filtro &ldquo;{pickerFilter}&rdquo;.</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setPickerFilter("")}
+                >
+                  Limpar filtro
+                </button>
               </div>
+            ) : (
+              <>
+                <div className="tcg-picker-grid">
+                  {visiblePickerCards.map((card) => (
+                    <button
+                      key={`${card.lang}:${card.id}`}
+                      type="button"
+                      className={`tcg-picker-item ${cardId === card.id ? "selected" : ""}`}
+                      onClick={() => void handleSelectTcgCard(card)}
+                    >
+                      {card.image && (
+                        <img
+                          src={getTcgCardImageUrl(card.image, "low")}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src =
+                              getTcgCardImageFallbackUrl(card.image!, "low");
+                          }}
+                          alt={card.name}
+                          loading="lazy"
+                        />
+                      )}
+                      <span
+                        className="tcg-picker-caption"
+                        title={`${card.name} · ${card.setName} (${card.displayNumber})`}
+                      >
+                        {card.name}
+                      </span>
+                      <span className="tcg-picker-sub" title={card.setName}>
+                        {card.setName}
+                      </span>
+                      <div className="tcg-picker-meta-row">
+                        <span className="tcg-picker-num">{card.displayNumber}</span>
+                        {!card.hasPtImage && pickerMode === "all" && (
+                          <span className="tcg-picker-lang-badge">EN</span>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {pickerVisibleCount < filteredPickerCards.length && (
+                  <div className="tcg-picker-footer">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        setPickerVisibleCount((c) => c + PICKER_PAGE_SIZE)
+                      }
+                    >
+                      Mostrar mais ({filteredPickerCards.length - pickerVisibleCount} restantes)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setPickerVisibleCount(filteredPickerCards.length)}
+                    >
+                      Mostrar todas ({filteredPickerCards.length})
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
