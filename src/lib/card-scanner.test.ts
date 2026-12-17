@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import { POKEDEX_BY_ID } from "@/data/pokedex";
 import {
   computeCoverCropRect,
+  extractVariantHints,
   matchPokemonFromOcrText,
   parseBottomCardMetadata,
+  partitionOcrLinesByCardZones,
   rankTcgCardsForScan,
+  sanitizeOcrTitleForMatching,
+  stripEvolutionSourceClauses,
 } from "@/lib/card-scanner";
+import { parseGeminiCardResponse } from "@/lib/gemini-card-vision";
 import { buildTcgCardSummary, type SetMeta } from "@/lib/tcgdex";
 
 describe("card-scanner (OCR metadata, matching, ranking & crop)", () => {
@@ -43,6 +48,40 @@ describe("card-scanner (OCR metadata, matching, ranking & crop)", () => {
       const classic = parseBottomCardMetadata("| O58/1O2");
       expect(classic.collectorNumber).toBe("058");
       expect(classic.totalInSet).toBe("102");
+    });
+
+    it("lê frações em rodapés ruidosos de cartas brilhantes Full Art/SIR e recupera sigla com 1 erro", () => {
+      const fa = parseBottomCardMetadata("MEME 200/167A");
+      expect(fa.collectorNumber).toBe("200");
+      expect(fa.totalInSet).toBe("167");
+
+      const megaFoot = parseBottomCardMetadata("DEER003/132/");
+      expect(megaFoot.collectorNumber).toBe("003");
+      expect(megaFoot.totalInSet).toBe("132");
+
+      const fuzzySet = parseBottomCardMetadata("H TWN PT 130/167");
+      expect(fuzzySet.setCode).toBe("TWM");
+      expect(fuzzySet.collectorNumber).toBe("130");
+      expect(fuzzySet.totalInSet).toBe("167");
+
+      const gluedSet = parseBottomCardMetadata("MEGPT 003/132");
+      expect(gluedSet).toMatchObject({
+        setCode: "MEG",
+        collectorNumber: "003",
+        totalInSet: "132",
+        detectedLanguage: "pt-BR",
+      });
+
+      const starAsZero = parseBottomCardMetadata("130/1670");
+      expect(starAsZero).toMatchObject({
+        collectorNumber: "130",
+        totalInSet: "167",
+      });
+    });
+
+    it("não confunde preposição 'por' em minúsculas com a coleção POR", () => {
+      const attackText = parseBottomCardMetadata("por ataques do seu oponente 70/100");
+      expect(attackText.setCode).toBeUndefined();
     });
 
     it("reconhece promos SVP sem barra e promos com prefixo (SM108, SWSH039)", () => {
@@ -91,7 +130,7 @@ describe("card-scanner (OCR metadata, matching, ranking & crop)", () => {
     });
   });
 
-  describe("matchPokemonFromOcrText", () => {
+  describe("matchPokemonFromOcrText (incluindo EX, Mega, Evolui de e proteção de nomes)", () => {
     it("respeita fronteira de palavra para não confundir Mewtwo com Mew nem Steelix com Onix", () => {
       const mewtwoHits = matchPokemonFromOcrText("Mewtwo ex da Equipe Rocket PS 280");
       expect(mewtwoHits[0]?.pokemon.id).toBe(150);
@@ -100,6 +139,51 @@ describe("card-scanner (OCR metadata, matching, ranking & crop)", () => {
       const steelixHits = matchPokemonFromOcrText("ESTÁGIO 1 Steelix PS 180");
       expect(steelixHits[0]?.pokemon.id).toBe(208);
       expect(steelixHits.some((c) => c.pokemon.id === 95)).toBe(false);
+    });
+
+    it("mapeia cartas EX e ignorando 'Evolui de...' (Dragapult ex -> Dragapult normal, sem pegar Drakloak)", () => {
+      const clean = matchPokemonFromOcrText("ESTÁGIO 2 Dragapult ex PS 320\nEvolui de Drakloak");
+      expect(clean[0]?.pokemon.id).toBe(887);
+      expect(clean.some((c) => c.pokemon.id === 886)).toBe(false);
+
+      const noisyTera = matchPokemonFromOcrText(
+        "“ Dragapult&X Ã. 7”",
+        "uBroluide Drakloak — era Cabeçada a Jato 70",
+      );
+      expect(noisyTera[0]?.pokemon.id).toBe(887);
+
+      const splitTitle = matchPokemonFromOcrText("<D ragapult ex PA,");
+      expect(splitTitle[0]?.pokemon.id).toBe(887);
+
+      const gluedBorder = matchPokemonFromOcrText("sqDragapuleo ge | <QDragapultOA");
+      expect(gluedBorder[0]?.pokemon.id).toBe(887);
+    });
+
+    it("mapeia cartas Mega e M-EX para o Pokémon normal da Pokédex (Mega Venusaur ex -> Venusaur)", () => {
+      const megaRegular = matchPokemonFromOcrText(
+        "ESTÁGIO 2 Mega Venusaur ex PS 380",
+        "Evolui de Ivysaur\nA forma Megaevoluída de Venusaur",
+      );
+      expect(megaRegular[0]?.pokemon.id).toBe(3);
+      expect(megaRegular.some((c) => c.pokemon.id === 2)).toBe(false);
+
+      const megaYellowOcr = matchPokemonFromOcrText("MegalVenusaur (EX");
+      expect(megaYellowOcr[0]?.pokemon.id).toBe(3);
+      expect(extractVariantHints("MegalVenusaur (EX")).toContain("mega");
+      expect(extractVariantHints("MegalVenusaur (EX")).toContain("ex");
+
+      const mCharizard = matchPokemonFromOcrText("MCharizard-EX");
+      expect(mCharizard[0]?.pokemon.id).toBe(6);
+    });
+
+    it("preserva nomes reais que contêm 'mega' ou 'ex' (Meganium, Yanmega, Calyrex)", () => {
+      expect(sanitizeOcrTitleForMatching("Meganium")).toBe("Meganium");
+      expect(sanitizeOcrTitleForMatching("Yanmega")).toBe("Yanmega");
+      expect(sanitizeOcrTitleForMatching("Calyrex")).toBe("Calyrex");
+      expect(matchPokemonFromOcrText("ESTÁGIO 2 Meganium PS 150")[0]?.pokemon.id).toBe(154);
+      expect(matchPokemonFromOcrText("ESTÁGIO 1 Yanmega ex PS 280")[0]?.pokemon.id).toBe(469);
+      expect(matchPokemonFromOcrText("BÁSICO Calyrex PS 110")[0]?.pokemon.id).toBe(898);
+      expect(stripEvolutionSourceClauses("A forma Megaevoluída de Venusaur")).toContain("Venusaur");
     });
 
     it("encontra nomes em pt-BR compostos e com hífen", () => {
@@ -126,6 +210,56 @@ describe("card-scanner (OCR metadata, matching, ranking & crop)", () => {
 
     it("retorna vazio para texto genérico sem nome de Pokémon", () => {
       expect(matchPokemonFromOcrText("BASICO PS 70")).toEqual([]);
+    });
+  });
+
+  describe("partitionOcrLinesByCardZones (ML Kit nativo)", () => {
+    it("separa título, sub-banner Mega e prioriza rodapé esquerdo acima da caixa de regra ex", () => {
+      const zones = partitionOcrLinesByCardZones([
+        { text: "Dragapult ex", left: 0.2, top: 0.04, width: 0.4, height: 0.05 },
+        { text: "Evolui de Drakloak", left: 0.2, top: 0.10, width: 0.3, height: 0.03 },
+        { text: "A forma Megaevoluída de Dragapult", left: 0.55, top: 0.14, width: 0.35, height: 0.03 },
+        { text: "Regra dos Pokémon ex", left: 0.48, top: 0.88, width: 0.4, height: 0.03 },
+        { text: "H TWM PT 130/167", left: 0.05, top: 0.93, width: 0.28, height: 0.03 },
+      ]);
+
+      expect(zones.topText).toBe("Dragapult ex");
+      expect(zones.extraText).not.toContain("Drakloak");
+      expect(zones.megaBannerText).toContain("Megaevoluída");
+      expect(zones.bottomText.startsWith("H TWM PT 130/167")).toBe(true);
+    });
+  });
+
+  describe("parseGeminiCardResponse (IA gratuita opcional)", () => {
+    it("faz parse de JSON com markdown fence para cartas Mega/EX sem cartão", () => {
+      const parsed = parseGeminiCardResponse(`\`\`\`json
+{
+  "basePokemonName": "Venusaur",
+  "cardTitle": "Mega Venusaur ex",
+  "setCode": "meg",
+  "collectorNumber": "003/132",
+  "promoCode": null,
+  "language": "pt-BR",
+  "isPromo": false,
+  "isMega": true,
+  "isEx": true
+}
+\`\`\``);
+      expect(parsed).toMatchObject({
+        basePokemonName: "Venusaur",
+        cardTitle: "Mega Venusaur ex",
+        setCode: "MEG",
+        collectorNumber: "003",
+        totalInSet: "132",
+        language: "pt-BR",
+      });
+      expect(parsed?.variantHints).toContain("mega");
+      expect(parsed?.variantHints).toContain("ex");
+    });
+
+    it("retorna null quando resposta não possui dados válidos", () => {
+      expect(parseGeminiCardResponse("sem json")).toBeNull();
+      expect(parseGeminiCardResponse("{}")).toBeNull();
     });
   });
 

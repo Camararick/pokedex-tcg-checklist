@@ -4,13 +4,17 @@ import {
   Camera,
   Check,
   ChevronDown,
+  ExternalLink,
   Flashlight,
   ImagePlus,
+  KeyRound,
   Loader2,
   RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  SunMedium,
+  Trash2,
   X,
   ZoomIn,
 } from "lucide-react";
@@ -24,6 +28,7 @@ import {
 import {
   computeCoverCropRect,
   disposeOcrWorker,
+  identifyCardWithFreeGemini,
   identifyScannedCard,
   rankTcgCardsForScan,
   warmUpOcrWorker,
@@ -31,6 +36,12 @@ import {
   type RankedScanCard,
   type ScanIdentificationResult,
 } from "@/lib/card-scanner";
+import {
+  clearStoredGeminiApiKey,
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+} from "@/lib/gemini-card-vision";
+import { isNativeMlKitAvailable } from "@/lib/native-ocr";
 import type { CardDetails } from "@/lib/local-store";
 import { CARD_LANGUAGES } from "@/lib/tcg-options";
 import {
@@ -54,6 +65,13 @@ interface CardScannerModalProps {
 }
 
 type ScannerPhase = "camera" | "scanning" | "result";
+
+interface ExtendedCameraCapabilities {
+  torch?: boolean;
+  focusMode?: string[];
+  exposureCompensation?: { min?: number; max?: number; step?: number };
+  zoom?: { min?: number; max?: number; step?: number };
+}
 
 interface ScannerImageProps {
   candidates: string[];
@@ -127,6 +145,10 @@ export function CardScannerModal({
   const [cameraStarting, setCameraStarting] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [antiGlareSupported, setAntiGlareSupported] = useState(false);
+  const [antiGlareOn, setAntiGlareOn] = useState(false);
+  const [zoomSupported, setZoomSupported] = useState(false);
+  const [cameraZoom, setCameraZoom] = useState<number>(1);
 
   const [scanStage, setScanStage] = useState("Preparando OCR local...");
   const [scanProgress, setScanProgress] = useState(0);
@@ -145,6 +167,12 @@ export function CardScannerModal({
   const [manualSearch, setManualSearch] = useState("");
   const [showManualSearch, setShowManualSearch] = useState(false);
 
+  const [geminiKey, setGeminiKey] = useState("");
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState("");
+  const [showAiSettings, setShowAiSettings] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const [cardLanguage, setCardLanguage] = useState("");
   const [cardRarity, setCardRarity] = useState("");
   const [cardSetName, setCardSetName] = useState("");
@@ -160,6 +188,10 @@ export function CardScannerModal({
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const aiKeyInputRef = useRef<HTMLInputElement | null>(null);
+  const lastCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const exposureRangeRef = useRef<{ min: number; max: number } | null>(null);
+  const zoomMaxRef = useRef<number>(1);
   const scanReqIdRef = useRef(0);
   const switchPokemonReqRef = useRef(0);
   const resolvedUrlsRef = useRef<Record<string, string>>({});
@@ -183,6 +215,12 @@ export function CardScannerModal({
     }
     setTorchOn(false);
     setTorchSupported(false);
+    setAntiGlareOn(false);
+    setAntiGlareSupported(false);
+    exposureRangeRef.current = null;
+    setCameraZoom(1);
+    setZoomSupported(false);
+    zoomMaxRef.current = 1;
     setCameraStarting(false);
   }, []);
 
@@ -225,8 +263,34 @@ export function CardScannerModal({
       }
 
       const track = stream.getVideoTracks()[0];
-      const caps = track?.getCapabilities?.() as { torch?: boolean } | undefined;
+      const caps = track?.getCapabilities?.() as ExtendedCameraCapabilities | undefined;
       setTorchSupported(Boolean(caps?.torch));
+
+      if (
+        caps?.exposureCompensation &&
+        typeof caps.exposureCompensation.min === "number" &&
+        typeof caps.exposureCompensation.max === "number" &&
+        caps.exposureCompensation.min < 0
+      ) {
+        exposureRangeRef.current = {
+          min: caps.exposureCompensation.min,
+          max: caps.exposureCompensation.max,
+        };
+        setAntiGlareSupported(true);
+      }
+
+      if (caps?.zoom && typeof caps.zoom.max === "number" && caps.zoom.max >= 1.5) {
+        zoomMaxRef.current = caps.zoom.max;
+        setZoomSupported(true);
+      }
+
+      if (caps?.focusMode?.includes("continuous")) {
+        void track
+          .applyConstraints({
+            advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       const name = err instanceof Error ? err.name : "";
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
@@ -248,10 +312,18 @@ export function CardScannerModal({
     if (!open) {
       scanReqIdRef.current++;
       stopCameraStream();
+      lastCanvasRef.current = null;
       setZoomOpen(false);
       void disposeOcrWorker();
       return;
     }
+
+    const storedKey = getStoredGeminiApiKey();
+    setGeminiKey(storedKey);
+    setGeminiKeyDraft(storedKey);
+    setShowAiSettings(false);
+    setAiLoading(false);
+    setAiError(null);
 
     setPhase("camera");
     setCameraError(null);
@@ -270,8 +342,10 @@ export function CardScannerModal({
     setZoomOpen(false);
     resolvedUrlsRef.current = {};
 
-    // Pré-aquece o motor Tesseract local em segundo plano
-    void warmUpOcrWorker().catch(() => {});
+    // Pré-aquece Tesseract apenas quando o motor nativo Android ML Kit não está presente
+    if (!isNativeMlKitAvailable()) {
+      void warmUpOcrWorker().catch(() => {});
+    }
   }, [open, stopCameraStream]);
 
   // Ativa stream ao vivo apenas quando está na fase camera
@@ -315,6 +389,79 @@ export function CardScannerModal({
     }
   }
 
+  async function toggleAntiGlare() {
+    const track = streamRef.current?.getVideoTracks()[0];
+    const range = exposureRangeRef.current;
+    if (!track || !antiGlareSupported || !range) return;
+    const next = !antiGlareOn;
+    const ev = next ? Math.max(range.min, Math.min(-1.0, range.min * 0.45)) : 0;
+    try {
+      await track.applyConstraints({
+        advanced: [{ exposureCompensation: ev } as MediaTrackConstraintSet],
+      });
+      setAntiGlareOn(next);
+    } catch {
+      onToast("Controle anti-brilho não disponível nesta câmera.");
+    }
+  }
+
+  async function toggleCameraZoom() {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !zoomSupported) return;
+    const nextZoom = cameraZoom > 1.1 ? 1 : Math.min(1.5, zoomMaxRef.current);
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: nextZoom } as MediaTrackConstraintSet],
+      });
+      setCameraZoom(nextZoom);
+    } catch {
+      onToast("Zoom nativo não suportado neste modo.");
+    }
+  }
+
+  function handleSaveGeminiKey() {
+    const trimmed = geminiKeyDraft.trim();
+    setStoredGeminiApiKey(trimmed);
+    setGeminiKey(trimmed);
+    setAiError(null);
+    if (trimmed) {
+      setShowAiSettings(false);
+      onToast("Chave gratuita salva neste aparelho!");
+    } else {
+      onToast("Chave removida.");
+    }
+  }
+
+  function handleClearGeminiKey() {
+    clearStoredGeminiApiKey();
+    setGeminiKey("");
+    setGeminiKeyDraft("");
+    setAiError(null);
+    onToast("Chave de IA removida deste aparelho.");
+  }
+
+  function applyIdentificationResult(result: ScanIdentificationResult) {
+    const topCard = result.rankedCards[0]?.card ?? null;
+    setScanResult(result);
+    setPokemonCandidates(result.parsed.candidates);
+    setSelectedPokemon(result.selectedPokemon);
+    setRankedCards(result.rankedCards);
+    setSelectedCard(topCard);
+    setTcgdexError(result.tcgdexError);
+    setPrintFilter("");
+    setManualSearch("");
+    setShowManualSearch(result.selectedPokemon === null);
+    setCardRarity(result.topCardRarity);
+    setCardSetName(result.topCardSetName);
+    setCardLanguage(
+      result.parsed.bottom.detectedLanguage ??
+        (topCard?.lang === "pt" ? "pt-BR" : topCard?.lang === "en" ? "en" : ""),
+    );
+    setReverseHolo(false);
+    setForTrade(false);
+    setPhase("result");
+  }
+
   function readFileAsDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -333,9 +480,12 @@ export function CardScannerModal({
     rawFile?: Blob | File,
   ) {
     const reqId = ++scanReqIdRef.current;
+    lastCanvasRef.current = canvas;
     resolvedUrlsRef.current = {};
     setPreviewDataUrl(dataUrl);
     setScanError(null);
+    setAiError(null);
+    setAiLoading(false);
     setScanStage("Preparando motor OCR local...");
     setScanProgress(8);
     setPhase("scanning");
@@ -353,26 +503,7 @@ export function CardScannerModal({
       });
 
       if (scanReqIdRef.current !== reqId || !openRef.current) return;
-
-      const topCard = result.rankedCards[0]?.card ?? null;
-      setScanResult(result);
-      setPokemonCandidates(result.parsed.candidates);
-      setSelectedPokemon(result.selectedPokemon);
-      setRankedCards(result.rankedCards);
-      setSelectedCard(topCard);
-      setTcgdexError(result.tcgdexError);
-      setPrintFilter("");
-      setManualSearch("");
-      setShowManualSearch(result.selectedPokemon === null);
-      setCardRarity(result.topCardRarity);
-      setCardSetName(result.topCardSetName);
-      setCardLanguage(
-        result.parsed.bottom.detectedLanguage ??
-          (topCard?.lang === "pt" ? "pt-BR" : topCard?.lang === "en" ? "en" : ""),
-      );
-      setReverseHolo(false);
-      setForTrade(false);
-      setPhase("result");
+      applyIdentificationResult(result);
     } catch (err) {
       if (scanReqIdRef.current !== reqId || !openRef.current) return;
       const msg =
@@ -382,6 +513,57 @@ export function CardScannerModal({
       setScanError(msg);
       setCameraError(msg);
       setPhase("camera");
+    }
+  }
+
+  async function handleTryWithFreeAi() {
+    if (!geminiKey) {
+      setShowAiSettings(true);
+      onToast("Cole sua chave gratuita do Google AI Studio (sem cartão) para ativar.");
+      setTimeout(() => {
+        aiKeyInputRef.current?.focus();
+      }, 60);
+      return;
+    }
+    const canvas = lastCanvasRef.current;
+    if (!canvas) {
+      onToast("Capture ou selecione uma imagem antes de usar a IA.");
+      return;
+    }
+
+    const reqId = ++scanReqIdRef.current;
+    setAiLoading(true);
+    setAiError(null);
+
+    try {
+      const result = await identifyCardWithFreeGemini(canvas, geminiKey, (stage, pct) => {
+        if (scanReqIdRef.current !== reqId) return;
+        setScanStage(stage);
+        if (typeof pct === "number" && Number.isFinite(pct)) {
+          setScanProgress(Math.max(15, Math.min(98, Math.round(pct * 100))));
+        }
+      });
+
+      if (scanReqIdRef.current !== reqId || !openRef.current) return;
+      applyIdentificationResult(result);
+      if (result.selectedPokemon) {
+        onToast(
+          `IA identificou ${formatDexNumber(result.selectedPokemon.id)} ${result.selectedPokemon.name}!`,
+        );
+      } else {
+        setAiError("A IA respondeu, mas não encontrou o Pokémon na Pokédex.");
+      }
+    } catch (err) {
+      if (scanReqIdRef.current !== reqId || !openRef.current) return;
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Não foi possível consultar a IA gratuita.";
+      setAiError(msg);
+    } finally {
+      if (scanReqIdRef.current === reqId && openRef.current) {
+        setAiLoading(false);
+      }
     }
   }
 
@@ -706,15 +888,88 @@ export function CardScannerModal({
             )}
           </div>
 
-          <button
-            type="button"
-            className="modal-close"
-            onClick={onClose}
-            aria-label="Fechar scanner"
-          >
-            <X size={18} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+            <button
+              type="button"
+              id="btn-scanner-ai-settings"
+              className={`scanner-ai-btn ${geminiKey ? "configured" : ""}`}
+              onClick={() => setShowAiSettings((v) => !v)}
+              aria-expanded={showAiSettings}
+              title="Configurar reforço opcional com IA gratuita do Google AI Studio (sem cartão de crédito)"
+            >
+              <KeyRound size={13} />
+              <span>IA Grátis</span>
+              {geminiKey && <span className="scanner-ai-dot" aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              className="modal-close"
+              onClick={onClose}
+              aria-label="Fechar scanner"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
+
+        {showAiSettings && (
+          <div className="scanner-ai-panel">
+            <div className="scanner-ai-panel-head">
+              <strong style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                <Sparkles size={14} /> Reforço com IA Grátis (opcional · sem cartão)
+              </strong>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-ghost btn-sm"
+                style={{ fontSize: "0.74rem" }}
+              >
+                Abrir Google AI Studio <ExternalLink size={12} />
+              </a>
+            </div>
+            <p className="scanner-ai-panel-desc">
+              Todas as leituras normais usam OCR offline 100% gratuito. Se uma carta muito brilhante/Holo esconder o texto, você pode usar sua chave gratuita do Google AI Studio (sem cadastrar cartão de crédito — se atingir a cota diária, apenas volta ao OCR local). A chave fica salva somente neste aparelho e nunca vai para o Google Drive.
+            </p>
+            <div className="scanner-ai-key-row">
+              <input
+                ref={aiKeyInputRef}
+                id="scanner-gemini-key-input"
+                type="password"
+                className="scanner-ai-key-input"
+                placeholder="Cole sua chave gratuita do Google AI Studio (AIza...)..."
+                value={geminiKeyDraft}
+                onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleSaveGeminiKey();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                id="btn-scanner-save-ai-key"
+                className="btn btn-primary btn-sm"
+                onClick={handleSaveGeminiKey}
+              >
+                Salvar chave
+              </button>
+              {geminiKey && (
+                <button
+                  type="button"
+                  id="btn-scanner-clear-ai-key"
+                  className="btn btn-sm"
+                  onClick={handleClearGeminiKey}
+                  title="Remover chave salva"
+                >
+                  <Trash2 size={13} /> Remover
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Inputs ocultos de foto / galeria */}
         <input
@@ -746,7 +1001,7 @@ export function CardScannerModal({
         {phase === "camera" && (
           <div className="scanner-body">
             <p className="scanner-hint">
-              Enquadre a carta dentro da moldura (boa luz e sem reflexo forte no rodapé ajuda a identificar coleção e número automaticamente).
+              Enquadre a carta na moldura. Em cartas EX, Mega ou brilhantes, incline levemente (~15°) para evitar reflexo forte no nome e no rodapé.
             </p>
 
             <div className="scanner-viewport">
@@ -801,16 +1056,45 @@ export function CardScannerModal({
                 </div>
               )}
 
-              {torchSupported && !cameraError && (
-                <button
-                  type="button"
-                  className={`scanner-torch-btn ${torchOn ? "active" : ""}`}
-                  onClick={() => void toggleTorch()}
-                  aria-label={torchOn ? "Desligar lanterna" : "Ligar lanterna"}
-                  title={torchOn ? "Desligar lanterna" : "Ligar lanterna"}
-                >
-                  <Flashlight size={16} />
-                </button>
+              {!cameraError && (torchSupported || antiGlareSupported || zoomSupported) && (
+                <div className="scanner-camera-tools">
+                  {antiGlareSupported && (
+                    <button
+                      type="button"
+                      id="btn-scanner-antiglare"
+                      className={`scanner-cam-tool-btn ${antiGlareOn ? "active" : ""}`}
+                      onClick={() => void toggleAntiGlare()}
+                      aria-label="Alternar modo anti-brilho (-EV)"
+                      title="Reduz exposição para evitar estouro de luz em cartas brilhantes"
+                    >
+                      <SunMedium size={14} />
+                      <span>-EV</span>
+                    </button>
+                  )}
+                  {zoomSupported && (
+                    <button
+                      type="button"
+                      id="btn-scanner-zoom"
+                      className={`scanner-cam-tool-btn ${cameraZoom > 1.1 ? "active" : ""}`}
+                      onClick={() => void toggleCameraZoom()}
+                      aria-label="Alternar zoom da câmera"
+                      title="Aproximar carta (1,5×)"
+                    >
+                      <span>{cameraZoom > 1.1 ? "1.5×" : "1×"}</span>
+                    </button>
+                  )}
+                  {torchSupported && (
+                    <button
+                      type="button"
+                      className={`scanner-cam-tool-btn ${torchOn ? "active" : ""}`}
+                      onClick={() => void toggleTorch()}
+                      aria-label={torchOn ? "Desligar lanterna" : "Ligar lanterna"}
+                      title={torchOn ? "Desligar lanterna" : "Ligar lanterna"}
+                    >
+                      <Flashlight size={15} />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -937,6 +1221,12 @@ export function CardScannerModal({
                             {scanResult.parsed.bottom.detectedLanguage}
                           </span>
                         )}
+                        {scanResult.parsed.ocrEngineLabel &&
+                          scanResult.parsed.ocrEngine !== "tesseract" && (
+                            <span className="scanner-meta-chip">
+                              {scanResult.parsed.ocrEngineLabel}
+                            </span>
+                          )}
                       </div>
                     )}
                   </div>
@@ -952,19 +1242,46 @@ export function CardScannerModal({
                   )}
                   <div className="scanner-not-found-text">
                     <strong>Não foi possível identificar o Pokémon automaticamente.</strong>
-                    <span>Busque pelo nome abaixo ou tire outra foto mais próxima do cabeçalho.</span>
+                    <span>
+                      Busque pelo nome abaixo, tire foto sem reflexo ou use o reforço com IA grátis.
+                    </span>
                   </div>
                 </div>
               )}
 
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setShowManualSearch((v) => !v)}
-              >
-                <Search size={14} /> Outro Pokémon?
-              </button>
+              <div className="scanner-header-actions">
+                <button
+                  type="button"
+                  id="btn-scanner-try-ai"
+                  className={`btn btn-sm ${!selectedPokemon ? "btn-primary" : "btn-ghost"}`}
+                  disabled={aiLoading || loadingPokemonCards}
+                  onClick={() => void handleTryWithFreeAi()}
+                  title="Usa IA gratuita (Google AI Studio, sem cartão) pela foto da carta"
+                >
+                  {aiLoading ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Sparkles size={14} />
+                  )}
+                  <span>
+                    {aiLoading ? "Consultando IA…" : "Tentar com IA grátis"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowManualSearch((v) => !v)}
+                >
+                  <Search size={14} /> Outro Pokémon?
+                </button>
+              </div>
             </div>
+
+            {aiError && (
+              <div className="scanner-error-note" role="alert">
+                {aiError}
+              </div>
+            )}
 
             {/* Outros candidatos detectados pelo OCR */}
             {pokemonCandidates.length > 1 && (
@@ -1225,6 +1542,11 @@ export function CardScannerModal({
                   <ChevronDown size={14} />
                 </summary>
                 <div className="scanner-ocr-raw">
+                  {scanResult.parsed.ocrEngineLabel && (
+                    <div>
+                      <strong>Motor:</strong> {scanResult.parsed.ocrEngineLabel}
+                    </div>
+                  )}
                   {scanResult.parsed.imageSize && (
                     <div>
                       <strong>Imagem:</strong> {scanResult.parsed.imageSize}

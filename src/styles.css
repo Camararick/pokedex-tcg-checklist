@@ -2548,25 +2548,115 @@ button {
   gap: 0.5rem;
 }
 
-.scanner-torch-btn {
+.scanner-camera-tools {
   position: absolute;
   top: 0.65rem;
   right: 0.65rem;
   z-index: 3;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(15, 23, 42, 0.72);
-  color: #f8fafc;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 
-.scanner-torch-btn.active {
+.scanner-cam-tool-btn {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 0.55rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.74);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+}
+
+.scanner-cam-tool-btn.active {
   background: #f59e0b;
   color: #111827;
   border-color: #fde68a;
+}
+
+.scanner-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.26rem 0.62rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.scanner-ai-btn.configured {
+  border-color: var(--collected-border);
+  background: var(--collected-bg);
+  color: var(--collected-accent);
+}
+
+.scanner-ai-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  display: inline-block;
+}
+
+.scanner-ai-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  font-size: 0.78rem;
+}
+
+.scanner-ai-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.scanner-ai-panel-desc {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.scanner-ai-key-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.scanner-ai-key-input {
+  flex: 1 1 210px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0.36rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+.scanner-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
 }
 
 .scanner-error-note {

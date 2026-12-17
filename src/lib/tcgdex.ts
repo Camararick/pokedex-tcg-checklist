@@ -295,7 +295,7 @@ export function matchesPokemonSpeciesName(
     if (!t) continue;
     const escaped = escapeRegExp(t);
     const pattern = new RegExp(
-      `(?:^|[\\s/]|(?:^|\\s)m-)${escaped}(?:$|[\\s/.,!?()\\[\\]]|-(?:ex|gx|v|vmax|vstar|vunion|v-astro|v-uniao|break|star|prism|lv|tag|delta|δ)\\b)`,
+      `(?:^|[\\s/]|(?:^|\\s)m(?:ega)?-)${escaped}(?:$|[\\s/.,!?()\\[\\]]|-(?:ex|gx|v|vmax|vstar|vunion|v-astro|v-uniao|break|star|prism|lv|tag|delta|δ)\\b)`,
     );
     if (pattern.test(cNorm)) {
       return true;
@@ -1108,6 +1108,60 @@ function buildLocalIdCandidates(rawLocalId: string): string[] {
   return Array.from(out);
 }
 
+async function buildDirectLookupResult(
+  foundDetail: TcgDexCardDetail,
+  foundLang: "pt" | "en",
+  foundSetId: string,
+  cleanLocal: string,
+  setsCatalog: Record<string, SetMeta>,
+): Promise<DirectCardLookupResult> {
+  await ensureSetAbbreviations([foundSetId], setsCatalog);
+
+  let enDetail: TcgDexCardDetail | null = null;
+  if (foundLang === "pt" && !foundDetail.image) {
+    enDetail = await fetchTcgCardDetail(foundDetail.id, "en");
+  }
+
+  const effectiveImage = foundDetail.image ?? enDetail?.image;
+  const effectiveLang: "pt" | "en" = foundDetail.image
+    ? foundLang
+    : enDetail?.image
+      ? "en"
+      : foundLang;
+  const hasPtImage =
+    foundLang === "pt" &&
+    (Boolean(foundDetail.image) || foundSetId.toLowerCase() === "svp");
+
+  const summary = buildTcgCardSummary({
+    id: foundDetail.id,
+    localId: foundDetail.localId || cleanLocal,
+    name: foundDetail.name,
+    nameEn: enDetail?.name,
+    image: effectiveImage,
+    lang: effectiveLang,
+    hasPtImage,
+    preferPt: foundLang === "pt",
+    setMeta: setsCatalog[foundSetId],
+    inferredSerie: inferSerieFromSetId(foundSetId),
+  });
+
+  if (foundDetail.set?.name && (foundLang === "pt" || summary.setName === foundSetId)) {
+    summary.setName = foundDetail.set.name;
+  }
+
+  const dexIds = Array.isArray(foundDetail.dexId)
+    ? foundDetail.dexId.filter((n): n is number => Number.isInteger(n))
+    : Array.isArray(enDetail?.dexId)
+      ? enDetail.dexId.filter((n): n is number => Number.isInteger(n))
+      : [];
+
+  return {
+    summary,
+    detail: foundDetail,
+    dexIds,
+  };
+}
+
 /**
  * Busca direta de uma carta na TCGdex a partir da sigla da coleção e número impresso (OCR).
  */
@@ -1167,46 +1221,123 @@ export async function fetchTcgCardBySetAndNumber(
   if (!foundDetail) return null;
 
   const setsCatalog = await loadSetsCatalog();
-  await ensureSetAbbreviations([foundSetId], setsCatalog);
+  return buildDirectLookupResult(
+    foundDetail,
+    foundLang,
+    foundSetId,
+    cleanLocal,
+    setsCatalog,
+  );
+}
 
-  let enDetail: TcgDexCardDetail | null = null;
-  if (foundLang === "pt" && !foundDetail.image) {
-    enDetail = await fetchTcgCardDetail(foundDetail.id, "en");
+/**
+ * Fallback quando a sigla da coleção falha no OCR (ex.: carta muito brilhante/foil):
+ * procura coleções físicas com exatamente aquele `officialCount` e casa o `localId`.
+ */
+export async function fetchTcgCardByNumberAndTotal(
+  rawLocalId: string,
+  rawTotalInSet: string,
+  preferLang: "pt" | "en" = "pt",
+  contextHintText = "",
+): Promise<DirectCardLookupResult | null> {
+  const cleanLocal = rawLocalId.trim().toUpperCase();
+  const totalNum = Number(rawTotalInSet.trim());
+  if (!cleanLocal || !Number.isFinite(totalNum) || totalNum < 10 || totalNum > 400) {
+    return null;
   }
 
-  const effectiveImage = foundDetail.image ?? enDetail?.image;
-  const effectiveLang: "pt" | "en" = foundDetail.image ? foundLang : enDetail?.image ? "en" : foundLang;
-  const hasPtImage =
-    foundLang === "pt" &&
-    (Boolean(foundDetail.image) || foundSetId.toLowerCase() === "svp");
+  const setsCatalog = await loadSetsCatalog();
+  const matchingSets = Object.entries(setsCatalog)
+    .filter(
+      ([sid, meta]) =>
+        meta.officialCount === totalNum &&
+        !isTcgPocketCard({ setId: sid, serie: meta.serie }),
+    )
+    .sort(([, a], [, b]) => (b.orderIndex ?? -1) - (a.orderIndex ?? -1))
+    .slice(0, 5);
 
-  const summary = buildTcgCardSummary({
-    id: foundDetail.id,
-    localId: foundDetail.localId || cleanLocal,
-    name: foundDetail.name,
-    nameEn: enDetail?.name,
-    image: effectiveImage,
-    lang: effectiveLang,
-    hasPtImage,
-    preferPt: foundLang === "pt",
-    setMeta: setsCatalog[foundSetId],
-    inferredSerie: inferSerieFromSetId(foundSetId),
-  });
+  if (matchingSets.length === 0) return null;
 
-  if (foundDetail.set?.name && (foundLang === "pt" || summary.setName === foundSetId)) {
-    summary.setName = foundDetail.set.name;
+  const localCandidates = buildLocalIdCandidates(cleanLocal);
+  const langs: Array<"pt" | "en"> = preferLang === "pt" ? ["pt", "en"] : ["en", "pt"];
+  const metaMap = new Map(matchingSets);
+
+  const hits: Array<{
+    sid: string;
+    meta: SetMeta;
+    lang: "pt" | "en";
+    detail: TcgDexCardDetail;
+  }> = [];
+
+  for (const lang of langs) {
+    const matchedSetsForLang = new Set<string>();
+    for (const lid of localCandidates) {
+      const pendingSids = matchingSets
+        .map(([sid]) => sid)
+        .filter((sid) => !matchedSetsForLang.has(sid));
+      if (pendingSids.length === 0) break;
+
+      const results = await Promise.all(
+        pendingSids.map(async (sid) => ({
+          sid,
+          detail: await fetchTcgCardDetail(`${sid}-${lid}`, lang),
+        })),
+      );
+      for (const r of results) {
+        if (r.detail && !isTcgPocketCard({ setId: r.sid, image: r.detail.image })) {
+          matchedSetsForLang.add(r.sid);
+          hits.push({
+            sid: r.sid,
+            meta: metaMap.get(r.sid)!,
+            lang,
+            detail: r.detail,
+          });
+        }
+      }
+    }
+    if (hits.length > 0) break;
   }
 
-  const dexIds = Array.isArray(foundDetail.dexId)
-    ? foundDetail.dexId.filter((n): n is number => Number.isInteger(n))
-    : Array.isArray(enDetail?.dexId)
-      ? enDetail.dexId.filter((n): n is number => Number.isInteger(n))
-      : [];
+  if (hits.length === 0) return null;
 
-  return {
-    summary,
-    detail: foundDetail,
-    dexIds,
-  };
+  const hintNorm = normalizeCardSearch(contextHintText);
+  let bestHit = hits[0];
+  if (hits.length > 1) {
+    let bestScore = -Infinity;
+    for (const hit of hits) {
+      let score = (hit.meta.orderIndex ?? 0) * 0.1;
+      const serie = hit.meta.serie ?? inferSerieFromSetId(hit.sid);
+      if (serie === "me" || serie === "sv" || serie === "swsh") {
+        score += 50;
+      }
+      if (hintNorm) {
+        const nameTokens = normalizeCardSearch(hit.detail.name)
+          .split(/[^a-z0-9]+/)
+          .filter(Boolean);
+        let speciesHit = false;
+        for (const tok of nameTokens) {
+          if (tok.length >= 4 && hintNorm.includes(tok)) {
+            speciesHit = true;
+            break;
+          }
+        }
+        if (speciesHit) score += 200;
+        if (nameTokens.includes("mega") && /\bmega\b/.test(hintNorm)) score += 40;
+        if (nameTokens.includes("ex") && /\bex\b/.test(hintNorm)) score += 40;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestHit = hit;
+      }
+    }
+  }
+
+  return buildDirectLookupResult(
+    bestHit.detail,
+    bestHit.lang,
+    bestHit.sid,
+    cleanLocal,
+    setsCatalog,
+  );
 }
 

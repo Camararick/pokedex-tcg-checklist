@@ -1,4 +1,4 @@
-const SHELL_CACHE = "pokedex-tcg-shell-v3";
+const SHELL_CACHE = "pokedex-tcg-shell-v4";
 const IMAGE_CACHE = "pokedex-tcg-images-v1";
 const MAX_CACHED_IMAGES = 1600;
 
@@ -32,7 +32,8 @@ function isNeverCacheHost(hostname) {
   return (
     hostname.includes("script.google.com") ||
     hostname.includes("script.googleusercontent.com") ||
-    hostname.includes("api.tcgdex.net")
+    hostname.includes("api.tcgdex.net") ||
+    hostname.includes("generativelanguage.googleapis.com")
   );
 }
 
