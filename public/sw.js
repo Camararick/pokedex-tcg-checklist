@@ -1,4 +1,4 @@
-const SHELL_CACHE = "pokedex-tcg-shell-v2";
+const SHELL_CACHE = "pokedex-tcg-shell-v3";
 const IMAGE_CACHE = "pokedex-tcg-images-v1";
 const MAX_CACHED_IMAGES = 1600;
 
@@ -72,6 +72,9 @@ self.addEventListener("fetch", (event) => {
 
   // Sincronização Google Drive e consultas dinâmicas da TCGdex sempre vão direto à rede
   if (isNeverCacheHost(url.hostname)) return;
+
+  // Binários e modelos OCR pesados usam cache próprio / carregamento direto
+  if (url.pathname.includes("/ocr/")) return;
 
   // Imagens de Pokémon, cartas TCGdex e fontes: Cache-first com salvamento em segundo plano
   if (isImageAssetRequest(url, request)) {

@@ -41,6 +41,7 @@ import { CARD_LANGUAGES, CARD_RARITIES } from "@/lib/tcg-options";
 import {
   buildCardImageCandidates,
   fetchTcgCardDetail,
+  formatSelectedSetName,
   getLigaPokemonSearchUrl,
   getPokemonOfficialTcgSearchUrl,
   getTcgCardImageFallbackUrl,
@@ -282,20 +283,6 @@ export function CardDetailsModal({
       list.push(...card.fallbackImages);
     }
     return Array.from(new Set(list.filter(Boolean)));
-  }
-
-  function formatSelectedSetName(
-    rawSetName: string,
-    displayNumber: string,
-    setCode?: string,
-  ): string {
-    if (
-      setCode &&
-      !rawSetName.toLowerCase().includes(setCode.toLowerCase())
-    ) {
-      return `${rawSetName} (${setCode} · ${displayNumber})`;
-    }
-    return `${rawSetName} (${displayNumber})`;
   }
 
   function handleZoomPickerCard(card: TcgDexCardSummary) {

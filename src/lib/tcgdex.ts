@@ -27,6 +27,7 @@ export interface TcgDexCardDetail {
   id: string;
   localId: string;
   name: string;
+  dexId?: number[] | null;
   image?: string;
   rarity?: string;
   set?: {
@@ -39,6 +40,12 @@ export interface TcgDexCardDetail {
     normal?: boolean;
     reverse?: boolean;
   };
+}
+
+export interface DirectCardLookupResult {
+  summary: TcgDexCardSummary;
+  detail: TcgDexCardDetail;
+  dexIds: number[];
 }
 
 export interface RawTcgDexCard {
@@ -82,7 +89,7 @@ let setsCatalogPromise: Promise<Record<string, SetMeta>> | null = null;
 
 const STOP_WORDS = new Set(["do", "da", "de", "dos", "das", "the", "of"]);
 
-const OFFICIAL_SET_ABBREVIATIONS: Record<string, string> = {
+export const OFFICIAL_SET_ABBREVIATIONS: Record<string, string> = {
   // Mega Evolution & 30th
   me01: "MEG",
   me02: "PFL",
@@ -135,6 +142,94 @@ const OFFICIAL_SET_ABBREVIATIONS: Record<string, string> = {
   xyp: "XYP",
   bwp: "BWP",
 };
+
+export const EXTRA_SET_ABBREVIATIONS: Record<string, string> = {
+  // Sun & Moon
+  sm1: "SUM",
+  sm2: "GRI",
+  sm3: "BUS",
+  "sm3.5": "SLG",
+  sm4: "CIN",
+  sm5: "UPR",
+  sm6: "FLI",
+  sm7: "CES",
+  "sm7.5": "DRM",
+  sm8: "LOT",
+  sm9: "TEU",
+  det1: "DET",
+  sm10: "UNB",
+  sm11: "UNM",
+  sm115: "HIF",
+  sma: "HIF",
+  sm12: "CEC",
+  // XY
+  xy1: "XY",
+  xy2: "FLF",
+  xy3: "FFI",
+  xy4: "PHF",
+  xy5: "PRC",
+  dc1: "DCR",
+  xy6: "ROS",
+  xy7: "AOR",
+  xy8: "BKT",
+  xy9: "BKP",
+  g1: "GEN",
+  xy10: "FCO",
+  xy11: "STS",
+  xy12: "EVO",
+  // Black & White
+  bw1: "BLW",
+  bw2: "EPO",
+  bw3: "NVI",
+  bw4: "NXD",
+  bw5: "DEX",
+  bw6: "DRX",
+  bw7: "BCR",
+  bw8: "PLS",
+  bw9: "PLF",
+  bw10: "PLB",
+  bw11: "LTR",
+  // Classic & earlier promos
+  base1: "BS",
+  base2: "JU",
+  base3: "FO",
+  base5: "TR",
+  basep: "BASEP",
+  np: "NP",
+  dpp: "DPP",
+  hgssp: "HGSSP",
+  // Subsets (Trainer Gallery / Galarian Gallery / Shiny Vault)
+  "swsh4.5sv": "SHF",
+  swsh9tg: "BRS",
+  swsh10tg: "ASR",
+  swsh11tg: "LOR",
+  swsh12tg: "SIT",
+  "swsh12.5gg": "CRZ",
+};
+
+const ALL_SET_ABBREVIATIONS: Record<string, string> = {
+  ...OFFICIAL_SET_ABBREVIATIONS,
+  ...EXTRA_SET_ABBREVIATIONS,
+};
+
+const CODE_TO_SET_IDS: Record<string, string[]> = {};
+for (const [setId, abbr] of Object.entries(ALL_SET_ABBREVIATIONS)) {
+  const code = abbr.toUpperCase();
+  if (!CODE_TO_SET_IDS[code]) CODE_TO_SET_IDS[code] = [];
+  if (!CODE_TO_SET_IDS[code].includes(setId)) {
+    CODE_TO_SET_IDS[code].push(setId);
+  }
+}
+
+export const KNOWN_SET_CODES: ReadonlySet<string> = new Set([
+  ...Object.keys(CODE_TO_SET_IDS),
+  "PROMO",
+]);
+
+export function resolveSetIdsByCode(code: string): string[] {
+  const norm = code.trim().toUpperCase();
+  return [...(CODE_TO_SET_IDS[norm] ?? [])];
+}
 
 const PROMO_SET_IDS = new Set([
   "svp",
@@ -492,7 +587,7 @@ export function buildTcgCardSummary(params: {
     inferredSerie,
   } = params;
   const setId = extractSetId(id, localId);
-  const setCode = setMeta?.abbreviation ?? OFFICIAL_SET_ABBREVIATIONS[setId];
+  const setCode = setMeta?.abbreviation ?? ALL_SET_ABBREVIATIONS[setId];
   const setName = setMeta?.namePt ?? setMeta?.nameEn ?? setId;
   const setNameEn = setMeta?.nameEn;
   const officialCount = setMeta?.officialCount;
@@ -673,7 +768,7 @@ async function ensureSetAbbreviations(
   setsCatalog: Record<string, SetMeta>,
 ): Promise<void> {
   const pendingIds = Array.from(new Set(setIds)).filter(
-    (sid) => !setsCatalog[sid]?.abbreviation && !OFFICIAL_SET_ABBREVIATIONS[sid],
+    (sid) => !setsCatalog[sid]?.abbreviation && !ALL_SET_ABBREVIATIONS[sid],
   );
   if (pendingIds.length === 0) return;
 
@@ -967,3 +1062,151 @@ export async function fetchTcgCardDetail(
     return null;
   }
 }
+
+export function formatSelectedSetName(
+  rawSetName: string,
+  displayNumber: string,
+  setCode?: string,
+): string {
+  if (
+    setCode &&
+    !rawSetName.toLowerCase().includes(setCode.toLowerCase())
+  ) {
+    return `${rawSetName} (${setCode} · ${displayNumber})`;
+  }
+  return `${rawSetName} (${displayNumber})`;
+}
+
+function buildLocalIdCandidates(rawLocalId: string): string[] {
+  const clean = rawLocalId.trim().toUpperCase();
+  if (!clean) return [];
+  const out = new Set<string>([clean]);
+
+  if (/^\d+$/.test(clean)) {
+    const stripped = clean.replace(/^0+(?=\d)/, "");
+    out.add(stripped);
+    out.add(stripped.padStart(3, "0"));
+    if (stripped.length === 1) out.add(stripped.padStart(2, "0"));
+    return Array.from(out);
+  }
+
+  const prefixNum = clean.match(/^([A-Z]+)(\d+)$/);
+  if (prefixNum) {
+    const [, prefix, digits] = prefixNum;
+    const stripped = digits.replace(/^0+(?=\d)/, "");
+    if (prefix === "SWSH") {
+      out.add(`${prefix}${stripped.padStart(3, "0")}`);
+    } else if (prefix === "TG" || prefix === "GG") {
+      out.add(`${prefix}${stripped.padStart(2, "0")}`);
+    } else {
+      out.add(`${prefix}${stripped.padStart(2, "0")}`);
+      out.add(`${prefix}${stripped.padStart(3, "0")}`);
+    }
+    out.add(`${prefix}${stripped}`);
+  }
+
+  return Array.from(out);
+}
+
+/**
+ * Busca direta de uma carta na TCGdex a partir da sigla da coleção e número impresso (OCR).
+ */
+export async function fetchTcgCardBySetAndNumber(
+  setCode: string,
+  rawLocalId: string,
+  preferLang: "pt" | "en" = "pt",
+): Promise<DirectCardLookupResult | null> {
+  const cleanLocal = rawLocalId.trim().toUpperCase();
+  if (!cleanLocal) return null;
+
+  const setIds = resolveSetIdsByCode(setCode);
+  if (/^SM\d+$/.test(cleanLocal) && !setIds.includes("smp")) setIds.push("smp");
+  if (/^SWSH\d+$/.test(cleanLocal) && !setIds.includes("swshp")) setIds.push("swshp");
+  if (/^XY\d+$/.test(cleanLocal) && !setIds.includes("xyp")) setIds.push("xyp");
+  if (/^BW\d+$/.test(cleanLocal) && !setIds.includes("bwp")) setIds.push("bwp");
+  if (/^DP\d+$/.test(cleanLocal) && !setIds.includes("dpp")) setIds.push("dpp");
+  if (/^HGSS\d+$/.test(cleanLocal) && !setIds.includes("hgssp")) setIds.push("hgssp");
+  if (/^GG\d+$/.test(cleanLocal) && !setIds.includes("swsh12.5gg")) setIds.push("swsh12.5gg");
+  if (/^TG\d+$/.test(cleanLocal)) {
+    for (const tgSet of ["swsh9tg", "swsh10tg", "swsh11tg", "swsh12tg"]) {
+      if (!setIds.includes(tgSet)) setIds.push(tgSet);
+    }
+  }
+
+  const candidateSetIds = Array.from(new Set(setIds));
+  if (candidateSetIds.length === 0) return null;
+
+  const localCandidates = buildLocalIdCandidates(cleanLocal);
+  const langs: Array<"pt" | "en"> = preferLang === "pt" ? ["pt", "en"] : ["en", "pt"];
+
+  let foundDetail: TcgDexCardDetail | null = null;
+  let foundLang: "pt" | "en" = preferLang;
+  let foundSetId = "";
+
+  for (const lang of langs) {
+    for (const lid of localCandidates) {
+      const results = await Promise.all(
+        candidateSetIds.map(async (sid) => ({
+          sid,
+          detail: await fetchTcgCardDetail(`${sid}-${lid}`, lang),
+        })),
+      );
+      const hit = results.find(
+        (r) => r.detail && !isTcgPocketCard({ setId: r.sid, image: r.detail.image }),
+      );
+      if (hit?.detail) {
+        foundDetail = hit.detail;
+        foundLang = lang;
+        foundSetId = hit.sid;
+        break;
+      }
+    }
+    if (foundDetail) break;
+  }
+
+  if (!foundDetail) return null;
+
+  const setsCatalog = await loadSetsCatalog();
+  await ensureSetAbbreviations([foundSetId], setsCatalog);
+
+  let enDetail: TcgDexCardDetail | null = null;
+  if (foundLang === "pt" && !foundDetail.image) {
+    enDetail = await fetchTcgCardDetail(foundDetail.id, "en");
+  }
+
+  const effectiveImage = foundDetail.image ?? enDetail?.image;
+  const effectiveLang: "pt" | "en" = foundDetail.image ? foundLang : enDetail?.image ? "en" : foundLang;
+  const hasPtImage =
+    foundLang === "pt" &&
+    (Boolean(foundDetail.image) || foundSetId.toLowerCase() === "svp");
+
+  const summary = buildTcgCardSummary({
+    id: foundDetail.id,
+    localId: foundDetail.localId || cleanLocal,
+    name: foundDetail.name,
+    nameEn: enDetail?.name,
+    image: effectiveImage,
+    lang: effectiveLang,
+    hasPtImage,
+    preferPt: foundLang === "pt",
+    setMeta: setsCatalog[foundSetId],
+    inferredSerie: inferSerieFromSetId(foundSetId),
+  });
+
+  if (foundDetail.set?.name && (foundLang === "pt" || summary.setName === foundSetId)) {
+    summary.setName = foundDetail.set.name;
+  }
+
+  const dexIds = Array.isArray(foundDetail.dexId)
+    ? foundDetail.dexId.filter((n): n is number => Number.isInteger(n))
+    : Array.isArray(enDetail?.dexId)
+      ? enDetail.dexId.filter((n): n is number => Number.isInteger(n))
+      : [];
+
+  return {
+    summary,
+    detail: foundDetail,
+    dexIds,
+  };
+}
+

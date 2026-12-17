@@ -71,5 +71,5 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
               --title "Pokédex TCG ${GITHUB_REF_NAME} (Android APK)" \
-              --notes "APK Android oficial do Pokédex TCG Checklist (1.025 Pokémon em pt-BR, cartas reais TCGdex com zoom e promos, posição personalizada de pasta/página e sincronização com Google Drive já pré-configurada)."
+              --notes "APK Android oficial do Pokédex TCG Checklist (1.025 Pokémon em pt-BR, scanner de cartas pela câmera com OCR local gratuito, cartas reais TCGdex com zoom e promos, posição personalizada de pasta/página e sincronização com Google Drive já pré-configurada)."
           fi

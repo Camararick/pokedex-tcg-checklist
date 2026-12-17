@@ -4,6 +4,7 @@ import {
   ArrowUp,
   BookMarked,
   BookOpen,
+  Camera,
   CheckCheck,
   Cloud,
   Download,
@@ -33,6 +34,7 @@ import { BackupDialog } from "@/components/BackupDialog";
 import { BinderPageView } from "@/components/BinderPageView";
 import { BindersModal } from "@/components/BindersModal";
 import { CardDetailsModal } from "@/components/CardDetailsModal";
+import { CardScannerModal } from "@/components/CardScannerModal";
 import { PokemonCard } from "@/components/PokemonCard";
 import { ShareProgressModal } from "@/components/ShareProgressModal";
 import { WhatsAppListModal } from "@/components/WhatsAppListModal";
@@ -211,6 +213,7 @@ export function App() {
   const [bindersOpen, setBindersOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [whatsAppOpen, setWhatsAppOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [editingPokemon, setEditingPokemon] = useState<PokemonEntry | null>(null);
 
   // Offline image precache progress
@@ -651,6 +654,17 @@ export function App() {
           </div>
 
           <div className="header-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm scanner-trigger-btn"
+              onClick={() => setScannerOpen(true)}
+              title="Escanear carta com a câmera (OCR local gratuito)"
+              id="btn-open-scanner"
+            >
+              <Camera size={15} />
+              <span className="hide-mobile">Escanear</span>
+            </button>
+
             <button
               type="button"
               className="btn sync-pill"
@@ -1442,6 +1456,13 @@ export function App() {
         scopedPokemon={filteredPokemon}
         collected={activeBinder.collected}
         onClose={() => setWhatsAppOpen(false)}
+      />
+      <CardScannerModal
+        open={scannerOpen}
+        collected={activeBinder.collected}
+        onClose={() => setScannerOpen(false)}
+        onSaveCard={saveCardDetails}
+        onToast={showToast}
       />
 
       {toast && (
