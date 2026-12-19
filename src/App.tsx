@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   ArrowUp,
@@ -225,6 +225,43 @@ export function App() {
   const [showBackToTop, setShowBackToTop] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const visibleCountRef = useRef(visibleCount);
+  visibleCountRef.current = visibleCount;
+  const savedBrowseStateRef = useRef<{ scrollY: number; visibleCount: number } | null>(null);
+  const pendingRestoreRef = useRef<{ scrollY: number; visibleCount: number } | null>(null);
+
+  const clearSavedBrowseState = useCallback(() => {
+    savedBrowseStateRef.current = null;
+    pendingRestoreRef.current = null;
+  }, []);
+
+  const handleSearchChange = useCallback(
+    (nextVal: string) => {
+      const prevTrimmed = search.trim();
+      const nextTrimmed = nextVal.trim();
+
+      if (!prevTrimmed && nextTrimmed) {
+        savedBrowseStateRef.current = {
+          scrollY: window.scrollY,
+          visibleCount: visibleCountRef.current,
+        };
+        pendingRestoreRef.current = null;
+        if (window.scrollY > 0) {
+          window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+        }
+      } else if (prevTrimmed && !nextTrimmed) {
+        if (savedBrowseStateRef.current) {
+          pendingRestoreRef.current = savedBrowseStateRef.current;
+          savedBrowseStateRef.current = null;
+        }
+      }
+
+      setSearch(nextVal);
+      if (familyChainIdx !== null) setFamilyChainIdx(null);
+      if (!nextTrimmed) setIncludeEvolutions(false);
+    },
+    [search, familyChainIdx],
+  );
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -397,8 +434,12 @@ export function App() {
     activeBinder.collected,
   ]);
 
-  // Reset pagination chunk when filter criteria change
+  // Reset pagination chunk when filter criteria change (or restore saved chunk after clearing search)
   useEffect(() => {
+    if (pendingRestoreRef.current && !search.trim()) {
+      setVisibleCount(Math.max(PAGE_CHUNK, pendingRestoreRef.current.visibleCount));
+      return;
+    }
     setVisibleCount(PAGE_CHUNK);
   }, [
     search,
@@ -416,6 +457,22 @@ export function App() {
     sortMode,
     activeBinder.id,
   ]);
+
+  // Restore scroll position once the previous chunk of Pokémon is rendered back into the DOM
+  useLayoutEffect(() => {
+    const pending = pendingRestoreRef.current;
+    if (!pending || search.trim()) return;
+    if (visibleCount < pending.visibleCount && visibleCount < filteredPokemon.length) {
+      return;
+    }
+    pendingRestoreRef.current = null;
+    const targetY = pending.scrollY;
+    window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [search, visibleCount, filteredPokemon.length]);
 
   // Auto-load next chunk on scroll
   useEffect(() => {
@@ -475,6 +532,7 @@ export function App() {
   }
 
   function clearAllFilters() {
+    clearSavedBrowseState();
     setSearch("");
     setIncludeEvolutions(false);
     setFamilyChainIdx(null);
@@ -491,6 +549,7 @@ export function App() {
   function handleFilterFamily(pokemon: PokemonEntry) {
     const idx = getEvolutionChainIndex(pokemon.id);
     if (idx === null) return;
+    clearSavedBrowseState();
     setSearch("");
     setIncludeEvolutions(false);
     setGenFilter(0);
@@ -642,6 +701,7 @@ export function App() {
               : "Google Drive";
 
   function handleScrollToTop() {
+    clearSavedBrowseState();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -665,6 +725,38 @@ export function App() {
               <span className="brand-subtitle">Checklist Nacional • pt-BR</span>
             </span>
           </button>
+
+          {viewMode !== "binder" && (
+            <div className="search-wrap header-search-wrap">
+              <Search size={15} className="search-icon" />
+              <input
+                id="pokedex-search"
+                type="search"
+                className="search-input"
+                placeholder="Buscar Pokémon (nome ou nº)..."
+                aria-label="Buscar Pokémon por nome em pt-BR, inglês ou número"
+                value={search}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && search) {
+                    e.preventDefault();
+                    handleSearchChange("");
+                  }
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={() => handleSearchChange("")}
+                  aria-label="Limpar busca"
+                  title="Limpar busca e voltar à posição anterior"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="header-actions">
             <button
@@ -754,7 +846,10 @@ export function App() {
                 id="binder-select"
                 className="binder-select"
                 value={activeBinder.id}
-                onChange={(e) => setActiveBinder(e.target.value)}
+                onChange={(e) => {
+                  clearSavedBrowseState();
+                  setActiveBinder(e.target.value);
+                }}
               >
                 {data.binders.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -801,6 +896,7 @@ export function App() {
               aria-selected={genFilter === 0}
               className={`gen-chip ${genFilter === 0 ? "active" : ""}`}
               onClick={() => {
+                clearSavedBrowseState();
                 setGenFilter(0);
                 setFamilyChainIdx(null);
               }}
@@ -828,6 +924,7 @@ export function App() {
                   aria-selected={genFilter === gen.id}
                   className={`gen-chip ${genFilter === gen.id ? "active" : ""}`}
                   onClick={() => {
+                    clearSavedBrowseState();
                     setFamilyChainIdx(null);
                     setGenFilter(genFilter === gen.id ? 0 : gen.id);
                   }}
@@ -851,62 +948,44 @@ export function App() {
         <section className="controls-panel" aria-label="Busca e filtros">
           {viewMode !== "binder" && (
             <div className="controls-primary">
-              <div className="search-wrap">
-                <Search size={16} className="search-icon" />
-                <input
-                  id="pokedex-search"
-                  type="search"
-                  className="search-input"
-                  placeholder="Buscar por nome em pt-BR, inglês ou nº (ex.: Pikachu, Presa Grande, 0025)..."
-                  value={search}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setSearch(nextVal);
-                    if (familyChainIdx !== null) setFamilyChainIdx(null);
-                    if (!nextVal.trim()) setIncludeEvolutions(false);
-                  }}
-                />
-                {search && (
-                  <button
-                    type="button"
-                    className="search-clear"
-                    onClick={() => {
-                      setSearch("");
-                      setIncludeEvolutions(false);
-                    }}
-                    aria-label="Limpar busca"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-
               <div className="segmented" role="group" aria-label="Filtro de posse">
                 <button
                   type="button"
                   className={statusFilter === "all" ? "active" : ""}
-                  onClick={() => setStatusFilter("all")}
+                  onClick={() => {
+                    clearSavedBrowseState();
+                    setStatusFilter("all");
+                  }}
                 >
                   Todos
                 </button>
                 <button
                   type="button"
                   className={statusFilter === "collected" ? "active" : ""}
-                  onClick={() => setStatusFilter("collected")}
+                  onClick={() => {
+                    clearSavedBrowseState();
+                    setStatusFilter("collected");
+                  }}
                 >
                   Tenho
                 </button>
                 <button
                   type="button"
                   className={statusFilter === "missing" ? "active" : ""}
-                  onClick={() => setStatusFilter("missing")}
+                  onClick={() => {
+                    clearSavedBrowseState();
+                    setStatusFilter("missing");
+                  }}
                 >
                   Faltando
                 </button>
                 <button
                   type="button"
                   className={statusFilter === "upgrade" ? "active" : ""}
-                  onClick={() => setStatusFilter("upgrade")}
+                  onClick={() => {
+                    clearSavedBrowseState();
+                    setStatusFilter("upgrade");
+                  }}
                   title="Cartas que você já tem, mas quer dar upgrade"
                 >
                   ★ Upgrade{upgradeCount > 0 ? ` (${upgradeCount})` : ""}
@@ -914,7 +993,10 @@ export function App() {
                 <button
                   type="button"
                   className={statusFilter === "trade" ? "active" : ""}
-                  onClick={() => setStatusFilter("trade")}
+                  onClick={() => {
+                    clearSavedBrowseState();
+                    setStatusFilter("trade");
+                  }}
                   title="Cartas repetidas disponíveis para troca"
                 >
                   ⇄ Troca{tradeCount > 0 ? ` (${tradeCount})` : ""}
@@ -931,7 +1013,10 @@ export function App() {
                     aria-label="Ordenar Pokémon"
                     className="select-input"
                     value={sortMode}
-                    onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    onChange={(e) => {
+                      clearSavedBrowseState();
+                      setSortMode(e.target.value as SortMode);
+                    }}
                   >
                     <option value="id-asc">Número (1 → 1025)</option>
                     <option value="id-desc">Número (1025 → 1)</option>
