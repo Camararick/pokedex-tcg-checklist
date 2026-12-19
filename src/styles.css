@@ -144,6 +144,26 @@ button {
   align-items: center;
   gap: 0.65rem;
   min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0.2rem 0.35rem 0.2rem 0.15rem;
+  margin: -0.2rem 0 -0.2rem -0.15rem;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.brand:hover {
+  background: var(--bg-subtle);
+}
+
+.brand:active {
+  transform: scale(0.98);
+}
+
+.brand:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .brand-icon {
@@ -154,10 +174,12 @@ button {
 }
 
 .brand-text {
+  display: block;
   min-width: 0;
 }
 
 .brand-title {
+  display: block;
   margin: 0;
   font-family: var(--font-display);
   font-size: 1.05rem;
@@ -168,6 +190,7 @@ button {
 }
 
 .brand-subtitle {
+  display: block;
   font-size: 0.74rem;
   color: var(--text-muted);
   white-space: nowrap;

@@ -641,17 +641,30 @@ export function App() {
               ? "Drive"
               : "Google Drive";
 
+  function handleScrollToTop() {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   return (
     <>
       <header className="app-header">
         <div className="header-inner">
-          <div className="brand">
+          <button
+            type="button"
+            className="brand"
+            id="btn-brand-top"
+            onClick={handleScrollToTop}
+            title="Voltar ao topo da página"
+            aria-label="Pokédex TCG — voltar ao topo da página"
+          >
             <img src="./favicon.svg" alt="" className="brand-icon" />
-            <div className="brand-text">
-              <h1 className="brand-title">Pokédex TCG</h1>
-              <div className="brand-subtitle">Checklist Nacional • pt-BR</div>
-            </div>
-          </div>
+            <span className="brand-text">
+              <span className="brand-title" role="heading" aria-level={1}>
+                Pokédex TCG
+              </span>
+              <span className="brand-subtitle">Checklist Nacional • pt-BR</span>
+            </span>
+          </button>
 
           <div className="header-actions">
             <button
