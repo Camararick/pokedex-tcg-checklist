@@ -1,7 +1,7 @@
 {
   "name": "pokedex-tcg-checklist",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "scripts": {
     "prepare:ocr": "node scripts/copy-ocr-assets.mjs",
