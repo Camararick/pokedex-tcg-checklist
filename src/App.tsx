@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   ArrowLeftRight,
   ArrowUp,
@@ -223,12 +231,34 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_CHUNK);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [showSearchPanels, setShowSearchPanels] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const visibleCountRef = useRef(visibleCount);
   visibleCountRef.current = visibleCount;
   const savedBrowseStateRef = useRef<{ scrollY: number; visibleCount: number } | null>(null);
   const pendingRestoreRef = useRef<{ scrollY: number; visibleCount: number } | null>(null);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const updateOffset = () => {
+      const overlap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardOffset(overlap > 80 ? Math.round(overlap) : 0);
+    };
+    updateOffset();
+    vv.addEventListener("resize", updateOffset);
+    vv.addEventListener("scroll", updateOffset);
+    window.addEventListener("resize", updateOffset);
+    return () => {
+      vv.removeEventListener("resize", updateOffset);
+      vv.removeEventListener("scroll", updateOffset);
+      window.removeEventListener("resize", updateOffset);
+    };
+  }, []);
 
   const clearSavedBrowseState = useCallback(() => {
     savedBrowseStateRef.current = null;
@@ -246,10 +276,12 @@ export function App() {
           visibleCount: visibleCountRef.current,
         };
         pendingRestoreRef.current = null;
+        setShowSearchPanels(false);
         if (window.scrollY > 0) {
           window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
         }
       } else if (prevTrimmed && !nextTrimmed) {
+        setShowSearchPanels(false);
         if (savedBrowseStateRef.current) {
           pendingRestoreRef.current = savedBrowseStateRef.current;
           savedBrowseStateRef.current = null;
@@ -533,6 +565,7 @@ export function App() {
 
   function clearAllFilters() {
     clearSavedBrowseState();
+    setShowSearchPanels(false);
     setSearch("");
     setIncludeEvolutions(false);
     setFamilyChainIdx(null);
@@ -687,6 +720,36 @@ export function App() {
     return "Pokédex Nacional";
   }, [familyChainIdx, familyNamesLabel, genFilter, search, activeAdvancedCount]);
 
+  const isSearching = viewMode !== "binder" && search.trim().length > 0;
+  const compactSearchActive = isSearching && !showSearchPanels;
+
+  const compactFilterChips = useMemo(() => {
+    const chips: string[] = [];
+    if (statusFilter === "collected") chips.push("Tenho");
+    else if (statusFilter === "missing") chips.push("Faltando");
+    else if (statusFilter === "upgrade") chips.push("Upgrade");
+    else if (statusFilter === "trade") chips.push("Troca");
+
+    if (genFilter !== 0 && !includeEvolutions) {
+      const g = GENERATIONS.find((item) => item.id === genFilter);
+      if (g) chips.push(g.region.split(" / ")[0]);
+    }
+    if (activeAdvancedCount > 0) {
+      chips.push(`${activeAdvancedCount} filtro${activeAdvancedCount > 1 ? "s" : ""}`);
+    }
+    return chips;
+  }, [statusFilter, genFilter, includeEvolutions, activeAdvancedCount]);
+
+  const searchPanelsFilterCount =
+    (statusFilter !== "all" ? 1 : 0) +
+    (genFilter !== 0 && !includeEvolutions ? 1 : 0) +
+    activeAdvancedCount;
+
+  const appMainStyle: CSSProperties | undefined =
+    keyboardOffset > 0 && (isSearchFocused || isSearching)
+      ? ({ "--kb-offset": `${keyboardOffset}px` } as CSSProperties)
+      : undefined;
+
   const syncPillText =
     syncStatus === "syncing"
       ? "Sincronizando"
@@ -727,20 +790,37 @@ export function App() {
           </button>
 
           {viewMode !== "binder" && (
-            <div className="search-wrap header-search-wrap">
+            <form
+              className="search-wrap header-search-wrap"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                searchInputRef.current?.blur();
+              }}
+            >
               <Search size={15} className="search-icon" />
               <input
+                ref={searchInputRef}
                 id="pokedex-search"
                 type="search"
                 className="search-input"
+                enterKeyHint="search"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 placeholder="Buscar Pokémon (nome ou nº)..."
                 aria-label="Buscar Pokémon por nome em pt-BR, inglês ou número"
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
+                onFocus={() => setIsSearchFocused(true)}
+                onBlur={() => setIsSearchFocused(false)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && search) {
                     e.preventDefault();
                     handleSearchChange("");
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.currentTarget.blur();
                   }
                 }}
               />
@@ -755,7 +835,7 @@ export function App() {
                   <X size={14} />
                 </button>
               )}
-            </div>
+            </form>
           )}
 
           <div className="header-actions">
@@ -834,7 +914,10 @@ export function App() {
         </div>
       )}
 
-      <main className="app-main">
+      <main
+        className={`app-main${compactSearchActive ? " is-searching-compact" : ""}${isSearchFocused || isSearching ? " has-search-kb" : ""}`}
+        style={appMainStyle}
+      >
         {/* Progress & Generations panel */}
         <section className="progress-panel" aria-label="Progresso da coleção">
           <div className="progress-top">
@@ -1408,17 +1491,44 @@ export function App() {
         ) : (
           <>
             <div className="results-meta">
-              <span>
-                Exibindo <strong>{filteredPokemon.length.toLocaleString("pt-BR")}</strong> Pokémon
-                {familyChainIdx !== null
-                  ? ` • Linha evolutiva: ${familyNamesLabel}`
-                  : genFilter !== 0 && !(includeEvolutions && normalizeQuery(search.replace(/^#/, "")))
-                    ? ` • ${GENERATIONS.find((g) => g.id === genFilter)?.region}`
+              <div className="results-meta-summary">
+                <span>
+                  Exibindo <strong>{filteredPokemon.length.toLocaleString("pt-BR")}</strong> Pokémon
+                  {!compactSearchActive &&
+                    (familyChainIdx !== null
+                      ? ` • Linha evolutiva: ${familyNamesLabel}`
+                      : genFilter !== 0 &&
+                          !(includeEvolutions && normalizeQuery(search.replace(/^#/, "")))
+                        ? ` • ${GENERATIONS.find((g) => g.id === genFilter)?.region}`
+                        : "")}
+                  {!compactSearchActive && statusFilter === "upgrade" ? " • Buscando Upgrade" : ""}
+                  {!compactSearchActive && statusFilter === "trade"
+                    ? " • Repetidas para Troca"
                     : ""}
-                {statusFilter === "upgrade" ? " • Buscando Upgrade" : ""}
-                {statusFilter === "trade" ? " • Repetidas para Troca" : ""}
-              </span>
+                </span>
+                {compactSearchActive &&
+                  compactFilterChips.map((chip) => (
+                    <span key={chip} className="results-filter-pill">
+                      {chip}
+                    </span>
+                  ))}
+              </div>
               <div className="results-meta-actions">
+                {isSearching && (
+                  <button
+                    type="button"
+                    id="btn-toggle-search-panels"
+                    className={`btn btn-sm ${showSearchPanels ? "btn-primary" : ""}`}
+                    aria-expanded={showSearchPanels}
+                    onClick={() => setShowSearchPanels((v) => !v)}
+                  >
+                    <Filter size={13} />
+                    {showSearchPanels ? "Ocultar filtros" : "Filtros"}
+                    {!showSearchPanels && searchPanelsFilterCount > 0 && (
+                      <span className="filter-badge">{searchPanelsFilterCount}</span>
+                    )}
+                  </button>
+                )}
                 {searchEvoMeta.extraCount > 0 && familyChainIdx === null && (
                   <button
                     type="button"
@@ -1445,7 +1555,7 @@ export function App() {
                   genFilter !== 0 ||
                   activeAdvancedCount > 0) && (
                   <button type="button" className="btn btn-ghost btn-sm" onClick={clearAllFilters}>
-                    Limpar filtros
+                    Limpar<span className="hide-mobile"> filtros</span>
                   </button>
                 )}
               </div>

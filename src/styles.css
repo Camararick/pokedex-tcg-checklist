@@ -209,6 +209,7 @@ button {
   flex: 1 1 240px;
   max-width: 440px;
   min-width: 170px;
+  margin: 0;
 }
 
 .header-search-wrap .search-input {
@@ -432,6 +433,20 @@ button {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+}
+
+.app-main.is-searching-compact {
+  padding-top: 0.6rem;
+  gap: 0.6rem;
+}
+
+.app-main.is-searching-compact .progress-panel,
+.app-main.is-searching-compact .controls-panel {
+  display: none;
+}
+
+.app-main.has-search-kb {
+  padding-bottom: calc(var(--kb-offset, 0px) + 5rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* Summary / Progress card */
@@ -867,11 +882,47 @@ button {
   padding: 0 0.15rem;
 }
 
+.results-meta-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.results-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
+  white-space: nowrap;
+}
+
 .results-meta-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
+}
+
+.app-main.is-searching-compact .results-meta {
+  gap: 0.28rem 0.45rem;
+  font-size: 0.78rem;
+}
+
+.app-main.is-searching-compact .results-meta-actions {
+  gap: 0.3rem;
+}
+
+.app-main.is-searching-compact .results-meta-actions .btn-sm {
+  min-height: 28px;
+  padding: 0.2rem 0.46rem;
+  font-size: 0.72rem;
 }
 
 /* Pokémon Lists & Cards */
