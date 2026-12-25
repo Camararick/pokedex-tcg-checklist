@@ -1,4 +1,4 @@
-const SHELL_CACHE = "pokedex-tcg-shell-v5";
+const SHELL_CACHE = "pokedex-tcg-shell-v6";
 const IMAGE_CACHE = "pokedex-tcg-images-v1";
 const MAX_CACHED_IMAGES = 1600;
 
