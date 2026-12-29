@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -49,6 +49,8 @@ interface SetRecommenderViewProps {
 
 const SETS_PAGE_SIZE = 20;
 const SPECIES_PREVIEW_LIMIT = 40;
+const PICKER_ROW_HEIGHT = 46;
+const PICKER_OVERSCAN = 6;
 
 function normalizeSearch(str: string): string {
   return str
@@ -78,7 +80,10 @@ export function SetRecommenderView({
 
   const [selectedPokemonId, setSelectedPokemonId] = useState<number | null>(null);
   const [pokemonQuery, setPokemonQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [onlyMissingPicker, setOnlyMissingPicker] = useState(false);
+  const [pickerScrollTop, setPickerScrollTop] = useState(0);
+  const [pickerViewportH, setPickerViewportH] = useState(320);
+  const suggestionsListRef = useRef<HTMLDivElement>(null);
 
   const [visibleSets, setVisibleSets] = useState(SETS_PAGE_SIZE);
   const [expandedSetId, setExpandedSetId] = useState<string | null>(null);
@@ -89,7 +94,6 @@ export function SetRecommenderView({
       setMode("single");
       setSelectedPokemonId(initialPokemonId);
       setPokemonQuery("");
-      setSearchOpen(false);
       setExpandedSetId(null);
       onConsumeInitialPokemon?.();
     }
@@ -99,6 +103,25 @@ export function SetRecommenderView({
     setVisibleSets(SETS_PAGE_SIZE);
     setExpandedSetId(null);
   }, [mode, buyMode, era, genFilter, selectedPokemonId]);
+
+  useEffect(() => {
+    setPickerScrollTop(0);
+    if (suggestionsListRef.current) {
+      suggestionsListRef.current.scrollTop = 0;
+    }
+  }, [pokemonQuery, onlyMissingPicker, mode]);
+
+  useEffect(() => {
+    if (mode !== "single" || selectedPokemonId) return;
+    const el = suggestionsListRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientHeight > 0) setPickerViewportH(el.clientHeight);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [mode, selectedPokemonId]);
 
   const activeQty = buyMode === "packs" ? packQty : bulkQty;
   const presets = buyMode === "packs" ? BR_PACK_PRESETS : BULK_CARD_PRESETS;
@@ -125,13 +148,14 @@ export function SetRecommenderView({
   const selectedPokemon = selectedPokemonId ? POKEDEX_BY_ID[selectedPokemonId] : null;
 
   const pokemonSuggestions = useMemo(() => {
+    const basePool = onlyMissingPicker
+      ? POKEDEX.filter((p) => !collected[String(p.id)])
+      : POKEDEX;
     const q = normalizeSearch(pokemonQuery.replace(/^#/, ""));
-    if (!q) {
-      // Suggest a few popular/missing Pokémon first when field is focused empty
-      return POKEDEX.filter((p) => !collected[String(p.id)]).slice(0, 8);
-    }
+    if (!q) return basePool;
+
     const numeric = /^\d+$/.test(q) ? Number(q) : null;
-    const matches = POKEDEX.filter((p) => {
+    const matches = basePool.filter((p) => {
       if (numeric !== null && (p.id === numeric || String(p.id).includes(q))) return true;
       return p.searchKey.includes(q);
     });
@@ -146,8 +170,8 @@ export function SetRecommenderView({
       if (bStarts && !aStarts) return 1;
       return a.id - b.id;
     });
-    return matches.slice(0, 10);
-  }, [pokemonQuery, collected]);
+    return matches;
+  }, [pokemonQuery, collected, onlyMissingPicker]);
 
   const missingResults = useMemo(() => {
     if (mode !== "missing") return [];
@@ -183,7 +207,6 @@ export function SetRecommenderView({
   function handleSelectPokemon(p: PokemonEntry) {
     setSelectedPokemonId(p.id);
     setPokemonQuery("");
-    setSearchOpen(false);
   }
 
   const unitSingular = buyMode === "packs" ? "booster" : "carta";
@@ -191,6 +214,17 @@ export function SetRecommenderView({
   const qtyLabel = `${activeQty.toLocaleString("pt-BR")} ${activeQty === 1 ? unitSingular : unitPlural}`;
 
   const totalResults = mode === "missing" ? missingResults.length : singleResults.length;
+
+  const pickerTotalHeight = pokemonSuggestions.length * PICKER_ROW_HEIGHT;
+  const pickerStartIdx = Math.max(
+    0,
+    Math.floor(pickerScrollTop / PICKER_ROW_HEIGHT) - PICKER_OVERSCAN,
+  );
+  const pickerEndIdx = Math.min(
+    pokemonSuggestions.length,
+    Math.ceil((pickerScrollTop + pickerViewportH) / PICKER_ROW_HEIGHT) + PICKER_OVERSCAN,
+  );
+  const visiblePickerSlice = pokemonSuggestions.slice(pickerStartIdx, pickerEndIdx);
 
   return (
     <section className="rec-view" aria-label="Recomendador de Boosters pt-BR">
@@ -321,7 +355,6 @@ export function SetRecommenderView({
                     onClick={() => {
                       setSelectedPokemonId(null);
                       setPokemonQuery("");
-                      setSearchOpen(true);
                     }}
                     aria-label="Trocar Pokémon"
                   >
@@ -339,11 +372,7 @@ export function SetRecommenderView({
                     className="search-input"
                     placeholder="Buscar Pokémon por nome ou nº (ex.: Pikachu, 25)..."
                     value={pokemonQuery}
-                    onFocus={() => setSearchOpen(true)}
-                    onChange={(e) => {
-                      setPokemonQuery(e.target.value);
-                      setSearchOpen(true);
-                    }}
+                    onChange={(e) => setPokemonQuery(e.target.value)}
                   />
                   {pokemonQuery && (
                     <button
@@ -357,39 +386,84 @@ export function SetRecommenderView({
                   )}
                 </div>
 
-                {(searchOpen || pokemonQuery.trim().length > 0) && (
-                  <div className="rec-suggestions" role="listbox" aria-label="Sugestões de Pokémon">
-                    {pokemonSuggestions.length === 0 ? (
-                      <div className="rec-suggestions-empty">Nenhum Pokémon encontrado.</div>
+                <div className="rec-picker-meta">
+                  <span>
+                    {pokemonQuery.trim() ? (
+                      <>
+                        <strong>{pokemonSuggestions.length.toLocaleString("pt-BR")}</strong>{" "}
+                        {pokemonSuggestions.length === 1 ? "encontrado" : "encontrados"}
+                      </>
                     ) : (
-                      pokemonSuggestions.map((p) => {
-                        const isOwned = Boolean(collected[String(p.id)]);
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className="rec-suggestion-item"
-                            onClick={() => handleSelectPokemon(p)}
-                          >
-                            <img
-                              src={getPokemonArtworkUrl(p.id)}
-                              onError={(e) => {
-                                const img = e.currentTarget as HTMLImageElement;
-                                img.onerror = null;
-                                img.src = getPokemonSpriteFallbackUrl(p.id);
-                              }}
-                              alt=""
-                              loading="lazy"
-                            />
-                            <span className="rec-suggestion-num">{formatDexNumber(p.id)}</span>
-                            <span className="rec-suggestion-name">{p.name}</span>
-                            {isOwned && <span className="rec-owned-pill">Já tenho</span>}
-                          </button>
-                        );
-                      })
+                      <>
+                        <strong>{pokemonSuggestions.length.toLocaleString("pt-BR")}</strong> Pokémon
+                      </>
                     )}
-                  </div>
-                )}
+                  </span>
+                  <label className="rec-only-missing">
+                    <input
+                      id="rec-only-missing-toggle"
+                      type="checkbox"
+                      checked={onlyMissingPicker}
+                      onChange={(e) => setOnlyMissingPicker(e.target.checked)}
+                    />
+                    Só faltantes
+                  </label>
+                </div>
+
+                <div
+                  ref={suggestionsListRef}
+                  className="rec-suggestions"
+                  role="listbox"
+                  aria-label="Lista de Pokémon"
+                  onScroll={(e) => {
+                    const target = e.currentTarget;
+                    setPickerScrollTop(target.scrollTop);
+                    if (target.clientHeight > 0 && target.clientHeight !== pickerViewportH) {
+                      setPickerViewportH(target.clientHeight);
+                    }
+                  }}
+                >
+                  {pokemonSuggestions.length === 0 ? (
+                    <div className="rec-suggestions-empty">Nenhum Pokémon encontrado.</div>
+                  ) : (
+                    <div style={{ height: pickerTotalHeight, position: "relative" }}>
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: pickerStartIdx * PICKER_ROW_HEIGHT,
+                          left: 0,
+                          right: 0,
+                        }}
+                      >
+                        {visiblePickerSlice.map((p) => {
+                          const isOwned = Boolean(collected[String(p.id)]);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className="rec-suggestion-item"
+                              onClick={() => handleSelectPokemon(p)}
+                            >
+                              <img
+                                src={getPokemonArtworkUrl(p.id)}
+                                onError={(e) => {
+                                  const img = e.currentTarget as HTMLImageElement;
+                                  img.onerror = null;
+                                  img.src = getPokemonSpriteFallbackUrl(p.id);
+                                }}
+                                alt=""
+                                loading="lazy"
+                              />
+                              <span className="rec-suggestion-num">{formatDexNumber(p.id)}</span>
+                              <span className="rec-suggestion-name">{p.name}</span>
+                              {isOwned && <span className="rec-owned-pill">Já tenho</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>

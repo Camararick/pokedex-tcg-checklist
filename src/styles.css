@@ -635,6 +635,7 @@ button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 0.55rem;
 }
 
@@ -3376,9 +3377,58 @@ button {
   position: relative;
 }
 
+.rec-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.controls-primary .rec-nav-btn {
+  margin-left: auto;
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.controls-primary .rec-nav-btn:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 18%, var(--surface));
+}
+
 .rec-search-wrap {
   min-width: 0;
   width: 100%;
+}
+
+.rec-picker-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.42rem;
+  padding: 0 0.15rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.rec-only-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.rec-only-missing input {
+  accent-color: var(--primary);
+  width: 15px;
+  height: 15px;
+  margin: 0;
 }
 
 .rec-suggestions {
@@ -3387,10 +3437,9 @@ button {
   border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  max-height: 280px;
+  max-height: 320px;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
+  display: block;
 }
 
 .rec-suggestions-empty {
@@ -3401,6 +3450,9 @@ button {
 }
 
 .rec-suggestion-item {
+  width: 100%;
+  height: 46px;
+  box-sizing: border-box;
   border: none;
   border-bottom: 1px solid var(--border);
   background: transparent;
@@ -3408,7 +3460,7 @@ button {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.45rem 0.7rem;
+  padding: 0 0.7rem;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.12s ease;
@@ -3951,6 +4003,14 @@ button {
   .rec-selected-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+
+  .controls-primary .rec-nav-btn {
+    margin-left: 0;
+  }
+
+  .rec-suggestions {
+    max-height: 280px;
   }
 }
 

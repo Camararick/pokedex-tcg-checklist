@@ -169,8 +169,12 @@ export function App() {
   });
   const [recommenderPokemonId, setRecommenderPokemonId] = useState<number | null>(null);
   const isChecklistView = viewMode === "cards" || viewMode === "grid";
+  const lastBrowseViewRef = useRef<"cards" | "grid" | "binder">("cards");
 
   useEffect(() => {
+    if (viewMode !== "recommender") {
+      lastBrowseViewRef.current = viewMode;
+    }
     try {
       localStorage.setItem(VIEW_KEY, viewMode);
     } catch {
@@ -1105,11 +1109,45 @@ export function App() {
                   ⇄ Troca{tradeCount > 0 ? ` (${tradeCount})` : ""}
                 </button>
               </div>
+
+              <button
+                type="button"
+                id="btn-view-recommender"
+                className="btn btn-sm rec-nav-btn"
+                aria-pressed={false}
+                title="Recomendador de Boosters e Coleções (pt-BR)"
+                onClick={() => setViewMode("recommender")}
+              >
+                <Package size={15} />
+                <span>Boosters pt-BR</span>
+              </button>
             </div>
           )}
 
           <div className="controls-secondary">
             <div className="controls-group">
+              {!isChecklistView && (
+                <button
+                  type="button"
+                  id="btn-view-recommender"
+                  className={`btn btn-sm rec-nav-btn ${viewMode === "recommender" ? "btn-primary" : ""}`}
+                  aria-pressed={viewMode === "recommender"}
+                  title={
+                    viewMode === "recommender"
+                      ? "Voltar para a Pokédex"
+                      : "Recomendador de Boosters e Coleções (pt-BR)"
+                  }
+                  onClick={() =>
+                    setViewMode(
+                      viewMode === "recommender" ? lastBrowseViewRef.current : "recommender",
+                    )
+                  }
+                >
+                  <Package size={15} />
+                  <span>Boosters pt-BR</span>
+                </button>
+              )}
+
               {isChecklistView && (
                 <>
                   <select
@@ -1202,17 +1240,6 @@ export function App() {
               >
                 <BookOpen size={15} />
                 <span className="hide-mobile">Pasta</span>
-              </button>
-              <button
-                type="button"
-                className={viewMode === "recommender" ? "active" : ""}
-                onClick={() => setViewMode("recommender")}
-                title="Recomendador de Boosters e Coleções (pt-BR)"
-                id="btn-view-recommender"
-                style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
-              >
-                <Package size={15} />
-                <span className="hide-mobile">Boosters</span>
               </button>
             </div>
           </div>
