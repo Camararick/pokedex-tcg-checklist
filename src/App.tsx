@@ -24,6 +24,7 @@ import {
   LayoutList,
   MessageCircle,
   Moon,
+  Package,
   Printer,
   RefreshCw,
   RotateCcw,
@@ -44,6 +45,7 @@ import { BindersModal } from "@/components/BindersModal";
 import { CardDetailsModal } from "@/components/CardDetailsModal";
 import { CardScannerModal } from "@/components/CardScannerModal";
 import { PokemonCard } from "@/components/PokemonCard";
+import { SetRecommenderView } from "@/components/SetRecommenderView";
 import { ShareProgressModal } from "@/components/ShareProgressModal";
 import { WhatsAppListModal } from "@/components/WhatsAppListModal";
 import {
@@ -79,7 +81,7 @@ import { CARD_LANGUAGES, CARD_RARITIES } from "@/lib/tcg-options";
 
 type StatusFilter = "all" | "collected" | "missing" | "upgrade" | "trade";
 type SortMode = "id-asc" | "id-desc" | "name-asc" | "name-desc";
-type ViewMode = "cards" | "grid" | "binder";
+type ViewMode = "cards" | "grid" | "binder" | "recommender";
 type DisplayArtMode = "pokedex" | "tcg";
 type TriFilter = "any" | "yes" | "no";
 type TypeFilterSystem = "tcg" | "game";
@@ -152,12 +154,21 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try {
       const saved = localStorage.getItem(VIEW_KEY);
-      if (saved === "cards" || saved === "grid" || saved === "binder") return saved;
+      if (
+        saved === "cards" ||
+        saved === "grid" ||
+        saved === "binder" ||
+        saved === "recommender"
+      ) {
+        return saved;
+      }
     } catch {
       // ignore
     }
     return "cards";
   });
+  const [recommenderPokemonId, setRecommenderPokemonId] = useState<number | null>(null);
+  const isChecklistView = viewMode === "cards" || viewMode === "grid";
 
   useEffect(() => {
     try {
@@ -509,7 +520,7 @@ export function App() {
   // Auto-load next chunk on scroll
   useEffect(() => {
     const el = loadMoreRef.current;
-    if (!el || visibleCount >= filteredPokemon.length || viewMode === "binder") return;
+    if (!el || visibleCount >= filteredPokemon.length || !isChecklistView) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -520,7 +531,7 @@ export function App() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [visibleCount, filteredPokemon.length, viewMode]);
+  }, [visibleCount, filteredPokemon.length, isChecklistView]);
 
   // Expand all before browser print
   useEffect(() => {
@@ -588,9 +599,16 @@ export function App() {
     setGenFilter(0);
     setStatusFilter("all");
     setFamilyChainIdx(idx);
-    if (viewMode === "binder") setViewMode("cards");
+    if (!isChecklistView) setViewMode("cards");
     setEditingPokemon(null);
   }
+
+  const handleFindInBoosters = useCallback((pokemon: PokemonEntry) => {
+    setEditingPokemon(null);
+    setRecommenderPokemonId(pokemon.id);
+    setViewMode("recommender");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
 
   function handleBulkVisible(mark: boolean) {
     if (filteredPokemon.length === 0) return;
@@ -694,7 +712,7 @@ export function App() {
   }
 
   function handlePrint(mode: "current" | "missing") {
-    if (viewMode === "binder") setViewMode("cards");
+    if (!isChecklistView) setViewMode("cards");
     if (mode === "missing") {
       setStatusFilter("missing");
     }
@@ -720,7 +738,7 @@ export function App() {
     return "Pokédex Nacional";
   }, [familyChainIdx, familyNamesLabel, genFilter, search, activeAdvancedCount]);
 
-  const isSearching = viewMode !== "binder" && search.trim().length > 0;
+  const isSearching = isChecklistView && search.trim().length > 0;
   const compactSearchActive = isSearching && !showSearchPanels;
 
   const compactFilterChips = useMemo(() => {
@@ -789,7 +807,7 @@ export function App() {
             </span>
           </button>
 
-          {viewMode !== "binder" && (
+          {isChecklistView && (
             <form
               className="search-wrap header-search-wrap"
               role="search"
@@ -919,7 +937,8 @@ export function App() {
         style={appMainStyle}
       >
         {/* Progress & Generations panel */}
-        <section className="progress-panel" aria-label="Progresso da coleção">
+        {viewMode !== "recommender" && (
+          <section className="progress-panel" aria-label="Progresso da coleção">
           <div className="progress-top">
             <div className="binder-switcher">
               <label htmlFor="binder-select" className="sr-only">
@@ -1025,11 +1044,12 @@ export function App() {
               );
             })}
           </div>
-        </section>
+          </section>
+        )}
 
         {/* Search, Filter & Tools */}
         <section className="controls-panel" aria-label="Busca e filtros">
-          {viewMode !== "binder" && (
+          {isChecklistView && (
             <div className="controls-primary">
               <div className="segmented" role="group" aria-label="Filtro de posse">
                 <button
@@ -1090,7 +1110,7 @@ export function App() {
 
           <div className="controls-secondary">
             <div className="controls-group">
-              {viewMode !== "binder" && (
+              {isChecklistView && (
                 <>
                   <select
                     aria-label="Ordenar Pokémon"
@@ -1138,17 +1158,19 @@ export function App() {
                 <Wrench size={14} /> Ações & CSV
               </button>
 
-              <button
-                type="button"
-                className={`btn btn-sm ${displayArt === "tcg" ? "btn-primary" : ""}`}
-                onClick={() => setDisplayArt((m) => (m === "pokedex" ? "tcg" : "pokedex"))}
-                title="Alternar entre arte oficial da Pokédex e foto da carta real escolhida na TCGdex"
-                id="btn-toggle-art"
-              >
-                <ImageIcon size={14} />
-                {displayArt === "tcg" ? "Carta Real" : "Arte Pokédex"}
-                {tcgArtCount > 0 && displayArt === "pokedex" ? ` (${tcgArtCount})` : ""}
-              </button>
+              {viewMode !== "recommender" && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${displayArt === "tcg" ? "btn-primary" : ""}`}
+                  onClick={() => setDisplayArt((m) => (m === "pokedex" ? "tcg" : "pokedex"))}
+                  title="Alternar entre arte oficial da Pokédex e foto da carta real escolhida na TCGdex"
+                  id="btn-toggle-art"
+                >
+                  <ImageIcon size={14} />
+                  {displayArt === "tcg" ? "Carta Real" : "Arte Pokédex"}
+                  {tcgArtCount > 0 && displayArt === "pokedex" ? ` (${tcgArtCount})` : ""}
+                </button>
+              )}
             </div>
 
             <div className="segmented" role="group" aria-label="Modo de exibição">
@@ -1181,10 +1203,21 @@ export function App() {
                 <BookOpen size={15} />
                 <span className="hide-mobile">Pasta</span>
               </button>
+              <button
+                type="button"
+                className={viewMode === "recommender" ? "active" : ""}
+                onClick={() => setViewMode("recommender")}
+                title="Recomendador de Boosters e Coleções (pt-BR)"
+                id="btn-view-recommender"
+                style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+              >
+                <Package size={15} />
+                <span className="hide-mobile">Boosters</span>
+              </button>
             </div>
           </div>
 
-          {showFilters && viewMode !== "binder" && (
+          {showFilters && isChecklistView && (
             <div className="advanced-panel">
               <div>
                 <div className="filter-section-head">
@@ -1368,7 +1401,7 @@ export function App() {
 
           {showTools && (
             <div className="tools-bar">
-              {viewMode !== "binder" && (
+              {isChecklistView && (
                 <>
                   <button
                     type="button"
@@ -1476,8 +1509,16 @@ export function App() {
           )}
         </section>
 
-        {/* Main Content: Physical Binder View OR Cards / Compact Grid */}
-        {viewMode === "binder" ? (
+        {/* Main Content: Recommender OR Physical Binder View OR Cards / Compact Grid */}
+        {viewMode === "recommender" ? (
+          <SetRecommenderView
+            collected={activeBinder.collected}
+            binderName={activeBinder.name}
+            initialPokemonId={recommenderPokemonId}
+            onConsumeInitialPokemon={() => setRecommenderPokemonId(null)}
+            onOpenPokemonDetails={setEditingPokemon}
+          />
+        ) : viewMode === "binder" ? (
           <BinderPageView
             collected={activeBinder.collected}
             customPositions={activeBinder.customPositions}
@@ -1648,6 +1689,7 @@ export function App() {
         onSaveCustomPosition={saveCustomPosition}
         onSelectPokemon={setEditingPokemon}
         onFilterFamily={handleFilterFamily}
+        onFindInBoosters={handleFindInBoosters}
       />
 
       <BindersModal open={bindersOpen} onClose={() => setBindersOpen(false)} />

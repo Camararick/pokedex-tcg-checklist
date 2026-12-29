@@ -8,6 +8,7 @@ import {
   ExternalLink,
   GitBranch,
   Image as ImageIcon,
+  Package,
   RefreshCw,
   RotateCcw,
   Search,
@@ -135,6 +136,7 @@ interface CardDetailsModalProps {
   onSaveCustomPosition: (pokemonId: number, position: CustomBinderPosition | null) => void;
   onSelectPokemon: (pokemon: PokemonEntry) => void;
   onFilterFamily: (pokemon: PokemonEntry) => void;
+  onFindInBoosters?: (pokemon: PokemonEntry) => void;
 }
 
 const PICKER_PAGE_SIZE = 48;
@@ -150,6 +152,7 @@ export function CardDetailsModal({
   onSaveCustomPosition,
   onSelectPokemon,
   onFilterFamily,
+  onFindInBoosters,
 }: CardDetailsModalProps) {
   const [language, setLanguage] = useState("");
   const [rarity, setRarity] = useState("");
@@ -611,6 +614,16 @@ export function CardDetailsModal({
             <ImageIcon size={13} />
             {cardImage ? "Trocar carta real (TCGdex)" : "Escolher carta real (pt-BR)"}
           </button>
+          {onFindInBoosters && (
+            <button
+              type="button"
+              id="btn-modal-find-boosters"
+              className="btn btn-sm"
+              onClick={() => onFindInBoosters(pokemon)}
+            >
+              <Package size={13} /> Onde tirar (Boosters)
+            </button>
+          )}
         </div>
 
         {/* Preview da carta real selecionada */}
