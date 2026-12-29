@@ -787,6 +787,9 @@ export function App() {
 
   function handleScrollToTop() {
     clearSavedBrowseState();
+    if (viewMode === "recommender") {
+      setViewMode(lastBrowseViewRef.current);
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -799,8 +802,16 @@ export function App() {
             className="brand"
             id="btn-brand-top"
             onClick={handleScrollToTop}
-            title="Voltar ao topo da página"
-            aria-label="Pokédex TCG — voltar ao topo da página"
+            title={
+              viewMode === "recommender"
+                ? "Voltar para a Pokédex"
+                : "Voltar ao topo da página"
+            }
+            aria-label={
+              viewMode === "recommender"
+                ? "Pokédex TCG — voltar para a Pokédex"
+                : "Pokédex TCG — voltar ao topo da página"
+            }
           >
             <img src="./favicon.svg" alt="" className="brand-icon" />
             <span className="brand-text">
